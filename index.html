@@ -43,7 +43,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-html, body { margin: 0; }
+html, body { margin: 0; overflow-x: clip; }
 body {
   font-family: 'IBM Plex Sans Arabic', system-ui, Tahoma, sans-serif;
   color: var(--ink); font-size: 16px; line-height: 1.5; background: var(--canvas);
@@ -172,12 +172,16 @@ h3 { font-size: 15px; color: var(--muted); margin: 20px 6px 8px; font-weight: 60
 .row.late { box-shadow: var(--shine), var(--drop), inset -4px 0 0 var(--danger); }
 
 /* fields: the border stays */
-label.f { display: block; margin-bottom: 14px; }
-label.f > span:first-child, .flabel { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; color: #2e474b; }
+.f { display: block; margin-bottom: 14px; min-width: 0; }
+.f > span:first-child, .flabel { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; color: #2e474b; }
 input[type=text], input[type=password], input[type=tel], input[type=date], input[type=number], input[type=search], select, textarea {
-  width: 100%; min-height: 50px; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px;
+  display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 50px; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px;
   background: var(--field-bg); box-shadow: var(--shine), var(--low); font-size: 16px;
+  -webkit-appearance: none; appearance: none;
 }
+button { max-width: 100%; }
+.card, .kv > span, .row-main, .fname { overflow-wrap: anywhere; }
+.rowline { flex-wrap: wrap; }
 textarea { min-height: 84px; resize: vertical; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent); }
 .req { color: var(--danger); }
@@ -306,6 +310,52 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 .spin { width: 30px; height: 30px; border: 3px solid var(--on-fill); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; margin: 34px auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* date field: opens the calendar sheet instead of the phone's own picker */
+.datef {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 10px 14px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--field-bg); box-shadow: var(--shine), var(--low);
+  font-size: 16px; text-align: start; transition: transform .2s var(--spring);
+}
+.datef:active { transform: scale(.985); }
+.datef .dv { flex: 1; min-width: 0; }
+.datef .dv.ph { color: var(--field); }
+.datef .ic { color: var(--brand); }
+
+/* a choice of a few options, in place of a dropdown */
+.seg-f { margin: 0; }
+.seg-f button { white-space: normal; }
+.seg-f.dis { opacity: .6; }
+.f .hint { display: block; font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+/* suggestions under a text field, in place of the browser's list */
+.sugg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sugg .chip { padding: 5px 12px; font-size: 14px; }
+
+/* bottom sheet */
+.sheet-bg { position: fixed; inset: 0; z-index: 70; background: rgba(3,30,34,.30); opacity: 0; transition: opacity .25s; }
+.sheet-bg.show { opacity: 1; }
+.sheet {
+  position: fixed; z-index: 71; inset-inline: 0; bottom: 0; margin: 0 auto; max-width: 480px;
+  border-radius: 28px 28px 0 0; padding: 10px 14px calc(16px + var(--sa-b));
+  background: rgba(255,255,255,.88); -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8);
+  border: 1px solid var(--rim); box-shadow: var(--shine), 0 -12px 40px -12px rgba(3,30,34,.35);
+  transform: translateY(105%); transition: transform .45s var(--spring);
+}
+.sheet.show { transform: none; }
+.sheet .grab { width: 42px; height: 5px; border-radius: 3px; background: #c3d3d5; margin: 0 auto 8px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-head .ttl { border: 0; background: var(--on-fill); color: var(--brand-ink); border-radius: 14px; padding: 8px 16px; font-size: 17px; font-weight: 700; cursor: pointer; box-shadow: var(--on-ring); }
+.hbtn.flip .ic { transform: scaleX(-1); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.cal-grid .wd { font-size: 12px; color: var(--muted); padding: 4px 0; font-weight: 600; }
+.cal-grid .d { height: 44px; border: 0; background: none; border-radius: 14px; font-size: 16px; font-weight: 600; cursor: pointer; color: var(--ink); }
+.cal-grid .d:active { background: var(--on-fill); }
+.cal-grid .d.today { box-shadow: var(--on-ring); color: var(--brand-ink); }
+.cal-grid .d.sel { background: linear-gradient(180deg, var(--brand-2), var(--brand)); color: #fff; box-shadow: 0 4px 10px -4px rgba(15,118,110,.6); }
+.cal-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.cal-months .chip { text-align: center; padding: 12px 4px; border-radius: 14px; }
+.cal-foot { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root { --bar-bg: rgba(255,255,255,.96); }
 }
@@ -328,6 +378,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <button data-act="nav" data-v="account"></button>
 </nav>
 <div id="toast" role="status"></div>
+<div class="sheet-bg" id="sheetBg" data-act="closeSheet" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></div>
 
 <script>
 /* =========================================================
@@ -441,6 +493,112 @@ function toast(msg, err) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.className = ''), err ? 4500 : 2400);
 }
+
+/* =========================================================
+   Own form controls. The phone's date picker and dropdowns
+   look different on every phone and can spill off the screen,
+   so the app draws its own.
+   ========================================================= */
+// Date: a button that holds a hidden input and opens the calendar sheet.
+function dateField(attrs, value, opt = {}) {
+  const ph = opt.ph || 'اختار تاريخ';
+  return `<button type="button" class="datef" data-act="pickDate" data-clear="${opt.clear ? 1 : ''}" data-ph="${esc(ph)}">
+    <input type="hidden" ${attrs} value="${esc(value || '')}">
+    <span class="dv${value ? '' : ' ph'}">${value ? fmtDate(value) : esc(ph)}</span>${ic('cal')}</button>`;
+}
+function setDate(inp, v, silent) {
+  inp.value = v || '';
+  const b = inp.closest('.datef');
+  if (b) { const s = b.querySelector('.dv'); s.textContent = v ? fmtDate(v) : b.dataset.ph; s.classList.toggle('ph', !v); }
+  if (!silent) { inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+}
+
+// Bottom sheet
+function openSheet(html) {
+  const bg = $('#sheetBg'), sh = $('#sheet');
+  sh.innerHTML = '<div class="grab"></div>' + html;
+  bg.hidden = sh.hidden = false;
+  void sh.offsetHeight; // let the browser place it off screen first, so it slides in
+  bg.classList.add('show'); sh.classList.add('show');
+}
+function closeSheet() {
+  const bg = $('#sheetBg'), sh = $('#sheet');
+  bg.classList.remove('show'); sh.classList.remove('show');
+  PICK = null;
+  setTimeout(() => { if (!sh.classList.contains('show')) bg.hidden = sh.hidden = true; }, 380);
+}
+
+// Calendar. The week starts on Saturday.
+let PICK = null;
+const WEEKDAYS = ['سبت', 'حد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة'];
+function openDatePicker(btn) {
+  const inp = btn.querySelector('input');
+  const base = parseD(inp.value) || new Date();
+  openSheet('<div id="cal"></div>');
+  PICK = { inp, y: base.getFullYear(), m: base.getMonth(), clear: !!btn.dataset.clear, mode: 'days' };
+  drawCal();
+}
+function drawCal() {
+  const { y, m, inp, clear, mode } = PICK, t = today(), sel = inp.value;
+  let head, body;
+  if (mode === 'months') {
+    head = `<b class="ttl" style="cursor:default">${y}</b>`;
+    body = `<div class="cal-months">${MONTHS.map((n, i) => `<button type="button" class="chip${i === m ? ' on' : ''}" data-act="calMonth" data-m="${i}">${n}</button>`).join('')}</div>`;
+  } else {
+    const lead = (new Date(y, m, 1).getDay() + 1) % 7, days = new Date(y, m + 1, 0).getDate();
+    let cells = WEEKDAYS.map(w => `<span class="wd">${w}</span>`).join('') + '<span></span>'.repeat(lead);
+    for (let d = 1; d <= days; d++) {
+      const s = `${y}-${pad(m + 1)}-${pad(d)}`;
+      cells += `<button type="button" class="d${s === t ? ' today' : ''}${s === sel ? ' sel' : ''}" data-act="calDay" data-v="${s}">${d}</button>`;
+    }
+    head = `<button type="button" class="ttl" data-act="calMode">${MONTHS[m]} ${y}</button>`;
+    body = `<div class="cal-grid">${cells}</div>`;
+  }
+  $('#cal').innerHTML = `
+    <div class="cal-head">
+      <button type="button" class="hbtn" data-act="calMove" data-d="-1" aria-label="اللي فات">${ic('back')}</button>
+      ${head}
+      <button type="button" class="hbtn flip" data-act="calMove" data-d="1" aria-label="اللي جاي">${ic('back')}</button>
+    </div>
+    ${body}
+    <div class="cal-foot">
+      <button type="button" class="btn sm" data-act="calDay" data-v="${t}">النهارده</button>
+      ${clear ? '<button type="button" class="btn sm danger" data-act="calDay" data-v="">مسح</button>' : ''}
+      <span style="flex:1"></span>
+      <button type="button" class="btn sm" data-act="closeSheet">إلغاء</button>
+    </div>`;
+}
+
+// A choice of a few options. Wrap it in a div, not a label: a label would pass its clicks to the first button.
+function segField(id, opts, cur, disabled) {
+  return `<div class="seg seg-f${disabled ? ' dis' : ''}"><input type="hidden" id="${id}" value="${esc(cur)}">${opts.map(([v, l]) =>
+    `<button type="button" class="${v === cur ? 'on' : ''}" data-act="segPick" data-v="${esc(v)}"${disabled ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+}
+
+// Text field with suggestions from earlier entries
+const SUGG = {};
+function suggField(id, label, value, options, extra = '') {
+  SUGG[id] = options;
+  return `<label class="f"><span>${label}</span><input type="text" id="${id}" value="${esc(value || '')}" data-sugg="${id}" autocomplete="off" ${extra}>
+    <span class="sugg" id="sg-${id}" hidden></span></label>`;
+}
+function showSugg(inp, all) {
+  const box = document.getElementById('sg-' + inp.dataset.sugg);
+  if (!box) return;
+  const cur = norm(inp.value), q = all ? '' : cur; // on focus offer everything, while typing filter
+  const list = (SUGG[inp.dataset.sugg] || []).filter(o => norm(o) !== cur && (!q || norm(o).includes(q))).slice(0, 8);
+  box.innerHTML = list.map(o => `<button type="button" class="chip" data-act="sugg" data-for="${esc(inp.id)}" data-v="${esc(o)}">${esc(o)}</button>`).join('');
+  box.hidden = !list.length;
+}
+const isSugg = el => el && el.dataset && el.dataset.sugg;
+document.addEventListener('focusin', e => { if (isSugg(e.target)) showSugg(e.target, true); });
+document.addEventListener('input', e => { if (isSugg(e.target)) showSugg(e.target); });
+document.addEventListener('focusout', e => {
+  if (!isSugg(e.target)) return;
+  const box = document.getElementById('sg-' + e.target.dataset.sugg);
+  setTimeout(() => { if (box && document.activeElement !== e.target) box.hidden = true; }, 250);
+});
+document.addEventListener('mousedown', e => { if (e.target.closest('.sugg')) e.preventDefault(); }); // keep the field focused
 
 /* =========================================================
    Backend: Apps Script JSON API. Opened as a local file or with
@@ -712,6 +870,7 @@ window.addEventListener('resize', placeLens);
 
 function render(st) {
   if (!S.user && st.view !== 'login') st = { view: 'login' };
+  if (PICK || !$('#sheet').hidden) closeSheet();
   S.cur = st;
   const v = VIEWS[st.view] || VIEWS.due;
   $('#app').innerHTML = v(st);
@@ -1011,7 +1170,7 @@ VIEWS.visit = st => {
         <div class="chips" style="margin-bottom:12px">${fixList.map(x => `<button type="button" class="chip${L.fixes.has(x) ? ' on' : ''}" data-act="tglFix" data-f="${fid}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
         <label class="f"><span>حاجة تانية اتعملت</span><input type="text" data-field="otherFix" data-f="${fid}" value="${esc(ex ? ex.otherFix : '')}" placeholder="اختياري"></label>
         <label class="f"><span>سعر الفلتر ده</span><span class="money-in"><input type="text" inputmode="decimal" data-field="cost" data-f="${fid}" value="${esc(ex ? ex.cost : '')}" placeholder="0"></span></label>
-        <label class="f" style="margin-bottom:8px"><span>الصيانة الجاية للفلتر ده</span><input type="date" data-field="nextDue" data-f="${fid}" value="${esc(ex ? ex.nextDue : addMonths(date, S.settings.intervalMonths || 3))}"></label>
+        <label class="f" style="margin-bottom:8px"><span>الصيانة الجاية للفلتر ده</span>${dateField(`data-field="nextDue" data-f="${fid}"`, ex ? ex.nextDue : addMonths(date, S.settings.intervalMonths || 3), { clear: true, ph: 'مفيش موعد' })}</label>
         <div class="chips">${[2, 3, 4, 6].map(m => `<button type="button" class="chip" data-act="qnext" data-f="${fid}" data-m="${m}">بعد ${m === 2 ? 'شهرين' : m + ' شهور'}</button>`).join('')}</div>
       </div>
     </div>`;
@@ -1019,7 +1178,7 @@ VIEWS.visit = st => {
   return `
     <div class="card">
       <div style="font-weight:700;margin-bottom:10px">${esc(c.name)} <span class="small muted">${esc(c.area || '')}</span></div>
-      <label class="f"><span>تاريخ الزيارة</span><input type="date" id="f_date" value="${esc(date)}"></label>
+      <label class="f"><span>تاريخ الزيارة</span>${dateField('id="f_date"', date)}</label>
       <div class="flabel">نوع الزيارة</div>
       <div class="chips">${typeList.map(t => `<button type="button" class="chip${t === F.type ? ' on' : ''}" data-act="pickType" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
     </div>
@@ -1035,7 +1194,7 @@ AFTER.visit = () => {
   if (!F) return;
   const d = $('#f_date');
   d.addEventListener('change', () => {
-    $$('input[data-field=nextDue]').forEach(i => { if (!F.lines[i.dataset.f].nextTouched) i.value = addMonths(d.value, S.settings.intervalMonths || 3); });
+    $$('input[data-field=nextDue]').forEach(i => { if (!F.lines[i.dataset.f].nextTouched) setDate(i, addMonths(d.value, S.settings.intervalMonths || 3), true); });
   });
   $$('input[data-field]').forEach(i => i.addEventListener('input', () => {
     if (i.dataset.field === 'nextDue') F.lines[i.dataset.f].nextTouched = true;
@@ -1108,12 +1267,12 @@ VIEWS.call = st => {
         <a class="icbtn wa" href="${esc(waLink(c))}" target="_blank" rel="noopener" aria-label="واتساب">${ic('chat')}</a></div>` : ''}
     </div>
     <div class="card">
-      <label class="f"><span>تاريخ المكالمة</span><input type="date" id="f_date" value="${esc(ex ? ex.date : today())}"></label>
+      <label class="f"><span>تاريخ المكالمة</span>${dateField('id="f_date"', ex ? ex.date : today())}</label>
       <div class="flabel">النتيجة <span class="req">*</span></div>
       <div class="chips">${OUTCOMES.map(o => `<button type="button" class="chip${o.k === F.outcome ? ' on' : ''}" data-act="pickOutcome" data-v="${esc(o.k)}">${esc(o.k)}</button>`).join('')}</div>
     </div>
     <div class="card" id="nextCard">
-      <label class="f"><span id="nextLbl">الموعد</span><input type="date" id="f_next" value="${esc(ex ? ex.nextDue : '')}"></label>
+      <label class="f"><span id="nextLbl">الموعد</span>${dateField('id="f_next"', ex ? ex.nextDue : '', { clear: true })}</label>
       <div class="chips">${[[1, 'بكرة'], [2, 'بعد يومين'], [7, 'بعد أسبوع'], [14, 'بعد أسبوعين'], [30, 'بعد شهر']].map(([d, l]) => `<button type="button" class="chip" data-act="qday" data-d="${d}">${l}</button>`).join('')}</div>
     </div>
     <div class="note amb" id="stopNote" hidden>العميل هيتشال من المتابعات (حالته هتبقى "متوقف"). تقدر ترجعه من تعديل العميل.</div>
@@ -1142,15 +1301,12 @@ VIEWS.clientForm = st => {
       ${f('c_name', 'الاسم <span class="req">*</span>', c.name, 'text', 'autocomplete="off"')}
       ${f('c_phone', 'موبايل', c.phone, 'tel', 'inputmode="tel" dir="ltr" style="text-align:right"')}
       ${f('c_phone2', 'موبايل تاني', c.phone2, 'tel', 'inputmode="tel" dir="ltr" style="text-align:right"')}
-      ${f('c_area', 'المنطقة', c.area, 'text', 'list="dl_area" autocomplete="off"')}
+      ${suggField('c_area', 'المنطقة', c.area, areas)}
       ${f('c_address', 'العنوان بالتفصيل', c.address)}
-      ${ex ? f('c_next', 'الموعد القادم (لو عايز تغيره بإيدك)', c.nextDue, 'date') : ''}
-      ${ex ? `<label class="f"><span>الحالة</span><select id="c_status">
-        <option${c.status !== STOPPED ? ' selected' : ''}>${ACTIVE}</option>
-        <option${c.status === STOPPED ? ' selected' : ''}>${STOPPED}</option></select></label>` : ''}
+      ${ex ? `<label class="f"><span>الموعد القادم (لو عايز تغيره بإيدك)</span>${dateField('id="c_next"', c.nextDue, { clear: true, ph: 'مفيش موعد' })}</label>` : ''}
+      ${ex ? `<div class="f"><span class="flabel">الحالة</span>${segField('c_status', [[ACTIVE, 'نشط'], [STOPPED, 'متوقف']], c.status === STOPPED ? STOPPED : ACTIVE)}</div>` : ''}
       <label class="f" style="margin:0"><span>ملاحظات</span><textarea id="c_notes">${esc(c.notes || '')}</textarea></label>
     </div>
-    <datalist id="dl_area">${areas.map(a => `<option value="${esc(a)}">`).join('')}</datalist>
     ${ex ? '' : '<div class="small muted" style="margin:0 6px 12px">بعد الحفظ هتضيف فلاتر العميل (نوع كل فلتر وعدد مراحله).</div>'}
     <div class="savebar"><button class="btn pri block" data-act="saveClient">${ex ? 'حفظ التعديلات' : 'التالي: الفلاتر'}</button></div>`;
 };
@@ -1171,21 +1327,18 @@ VIEWS.filterForm = st => {
       <div class="flabel">عدد المراحل <span class="req">*</span></div>
       <div class="chips" style="margin-bottom:10px">${[3, 4, 5, 6, 7].map(n => `<button type="button" class="chip${n === stages ? ' on' : ''}" data-act="pickStages" data-v="${n}">${n} مراحل</button>`).join('')}</div>
       <label class="f"><span class="small muted" style="font-weight:500">أو اكتب أي عدد</span><input type="number" id="ff_stages" min="1" max="20" inputmode="numeric" value="${esc(stages || '')}"></label>
-      <label class="f"><span>نوع الفلتر / الماركة</span><input type="text" id="ff_type" list="dl_type" value="${esc(fx.filterType || '')}" placeholder="مثلاً: RO تايواني" autocomplete="off"></label>
+      ${suggField('ff_type', 'نوع الفلتر / الماركة', fx.filterType, types, 'placeholder="مثلاً: RO تايواني"')}
       <div class="flabel">مكانه (لو العميل عنده أكتر من فلتر)</div>
       <div class="chips" style="margin-bottom:10px">${LABELS.map(l => `<button type="button" class="chip${l === fx.label ? ' on' : ''}" data-act="pickLabel" data-v="${esc(l)}">${esc(l)}</button>`).join('')}</div>
       <label class="f" style="margin:0"><input type="text" id="ff_label" value="${esc(fx.label || '')}" placeholder="اختياري: أو اكتب مكان تاني"></label>
     </div>
     <div class="card">
-      <label class="f"><span>تاريخ التركيب</span><input type="date" id="ff_install" value="${esc(fx.installDate || '')}"></label>
-      <label class="f"><span>الصيانة الجاية</span><input type="date" id="ff_next" value="${esc(fx.nextDue || '')}"></label>
-      <div class="small muted" style="margin:-8px 0 14px">لو سبتها فاضية هتتحدد لما تسجل أول زيارة.</div>
-      ${ex ? `<label class="f"><span>الحالة</span><select id="ff_status">
-        <option value="${ACTIVE}"${fx.status !== REMOVED ? ' selected' : ''}>شغال</option>
-        <option value="${REMOVED}"${fx.status === REMOVED ? ' selected' : ''}>متشال (مش هيظهر في الزيارات)</option></select></label>` : ''}
+      <label class="f"><span>تاريخ التركيب</span>${dateField('id="ff_install"', fx.installDate, { clear: true, ph: 'مش معروف' })}</label>
+      <label class="f"><span>الصيانة الجاية</span>${dateField('id="ff_next"', fx.nextDue, { clear: true, ph: 'تتحدد مع أول زيارة' })}</label>
+      ${ex ? `<div class="f"><span class="flabel">الحالة</span>${segField('ff_status', [[ACTIVE, 'شغال'], [REMOVED, 'متشال']], fx.status === REMOVED ? REMOVED : ACTIVE)}
+        <span class="hint">الفلتر المتشال مش بيظهر في الزيارات</span></div>` : ''}
       <label class="f" style="margin:0"><span>ملاحظات</span><textarea id="ff_notes">${esc(fx.notes || '')}</textarea></label>
     </div>
-    <datalist id="dl_type">${types.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
     <div class="savebar"><button class="btn pri block" data-act="saveFilter">${ex ? 'حفظ الفلتر' : 'إضافة الفلتر'}</button></div>`;
 };
 
@@ -1332,12 +1485,10 @@ VIEWS.userForm = st => {
         <input type="text" id="u_user" value="${esc(ex ? ex.username : '')}" ${ex ? 'readonly' : ''} dir="ltr" autocapitalize="none" autocomplete="off" placeholder="mohamed"></label>
       <label class="f"><span>${ex ? 'باسورد جديد (سيبه فاضي لو مش هتغيره)' : 'الباسورد <span class="req">*</span>'}</span>
         <input type="text" id="u_pass" dir="ltr" autocomplete="off"></label>
-      <label class="f"><span>الصلاحية</span><select id="u_role" ${self ? 'disabled' : ''}>
-        <option value="user"${ex && ex.role === 'admin' ? '' : ' selected'}>مستخدم (يسجل زيارات ومكالمات وعملاء)</option>
-        <option value="admin"${ex && ex.role === 'admin' ? ' selected' : ''}>مدير (+ إدارة المستخدمين)</option></select></label>
-      ${ex && !self ? `<label class="f"><span>الحالة</span><select id="u_active">
-        <option value="نعم"${ex.active !== 'لا' ? ' selected' : ''}>مفعل</option>
-        <option value="لا"${ex.active === 'لا' ? ' selected' : ''}>موقوف (ميقدرش يدخل)</option></select></label>` : ''}
+      <div class="f"><span class="flabel">الصلاحية</span>${segField('u_role', [['user', 'مستخدم'], ['admin', 'مدير']], ex && ex.role === 'admin' ? 'admin' : 'user', self)}
+        <span class="hint">المستخدم يسجل زيارات ومكالمات وعملاء. المدير كمان يضيف مستخدمين.</span></div>
+      ${ex && !self ? `<div class="f"><span class="flabel">الحالة</span>${segField('u_active', [['نعم', 'مفعل'], ['لا', 'موقوف']], ex.active === 'لا' ? 'لا' : 'نعم')}
+        <span class="hint">الموقوف ميقدرش يدخل</span></div>` : ''}
       <button class="btn pri block" type="submit" id="u_btn">حفظ</button>
     </form>`;
 };
@@ -1370,6 +1521,26 @@ const onlyThis = el => el.parentNode.querySelectorAll('.chip').forEach(b => b.cl
 
 const ACTIONS = {
   back,
+
+  /* own form controls */
+  pickDate: el => openDatePicker(el),
+  closeSheet: () => closeSheet(),
+  calMove: el => {
+    const d = Number(el.dataset.d);
+    if (PICK.mode === 'months') PICK.y += d;
+    else { PICK.m += d; if (PICK.m < 0) { PICK.m = 11; PICK.y--; } if (PICK.m > 11) { PICK.m = 0; PICK.y++; } }
+    drawCal();
+  },
+  calMode: () => { PICK.mode = 'months'; drawCal(); },
+  calMonth: el => { PICK.m = Number(el.dataset.m); PICK.mode = 'days'; drawCal(); },
+  calDay: el => { setDate(PICK.inp, el.dataset.v); closeSheet(); },
+  segPick: el => {
+    const box = el.parentNode;
+    box.querySelector('input').value = el.dataset.v;
+    box.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
+  },
+  sugg: el => { const i = document.getElementById(el.dataset.for); i.value = el.dataset.v; el.parentNode.hidden = true; },
+
   flush: () => { if (!navigator.onLine) return toast('لسه مفيش نت', true); flushOutbox(); },
   eye: el => { const i = el.parentNode.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; },
   logout: () => { if (confirm('تسجيل الخروج من الجهاز ده؟')) logout(); },
@@ -1421,7 +1592,7 @@ const ACTIONS = {
   },
   qnext: el => {
     const i = document.querySelector(`input[data-field="nextDue"][data-f="${CSS.escape(el.dataset.f)}"]`);
-    i.value = addMonths(val('f_date') || today(), Number(el.dataset.m));
+    setDate(i, addMonths(val('f_date') || today(), Number(el.dataset.m)), true);
     F.lines[el.dataset.f].nextTouched = true;
     onlyThis(el);
   },
@@ -1445,7 +1616,7 @@ const ACTIONS = {
 
   /* call form */
   pickOutcome: el => { F.outcome = el.dataset.v; el.parentNode.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.v === F.outcome)); syncOutcome(); },
-  qday: el => { $('#f_next').value = addDays(today(), Number(el.dataset.d)); onlyThis(el); },
+  qday: el => { setDate($('#f_next'), addDays(today(), Number(el.dataset.d)), true); onlyThis(el); },
   saveCall: async el => {
     const o = OUTCOMES.find(x => x.k === F.outcome);
     if (!o) return toast('اختار نتيجة المكالمة', true);
