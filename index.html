@@ -469,9 +469,19 @@ function ago(s) {
 }
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const toLatin = s => String(s == null ? '' : s).replace(/[٠-٩]/g, d => AR_DIGITS.indexOf(d)).replace(/٫/g, '.');
+// Arabic-aware matching: the same name written different ways finds the same client.
 const norm = s => toLatin(s).toLowerCase()
-  .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
-  .replace(/[ً-ْـ]/g, '').replace(/\s+/g, ' ').trim();
+  .replace(/[ً-ٰٟـ]/g, '')        // tashkeel, small alef, tatweel (ـ)
+  .replace(/[أإآٱ]/g, 'ا')                            // all alef forms
+  .replace(/ؤ/g, 'و').replace(/[ئىی]/g, 'ي')           // hamza seats, alef maqsura, Persian ya
+  .replace(/ة/g, 'ه').replace(/ک/g, 'ك')              // ta marbuta, Persian kaf
+  .replace(/\s+/g, ' ').trim();
+/** Every word of the query appears, in any order; or the whole query ignoring spaces (عبد الله = عبدالله). */
+function smartMatch(hay, q) {
+  if (!q) return true;
+  const h = norm(hay);
+  return q.split(' ').every(w => h.includes(w)) || h.replace(/ /g, '').includes(q.replace(/ /g, ''));
+}
 const numsOnly = s => toLatin(s).replace(/\D/g, '');
 const num = v => { const n = parseFloat(toLatin(v).replace(/[^\d.]/g, '')); return isFinite(n) ? n : 0; };
 const money = n => `${Math.round(n).toLocaleString('en-US')} ج`;
@@ -1003,7 +1013,7 @@ function drawClientList() {
     if (S.pf && !phoneMatch(c, S.pf)) return false;
     if (!q) return true;
     const ftxt = filtersOf(c.id).map(f => f.label + ' ' + f.filterType).join(' ');
-    if (norm([c.name, c.area, c.address, c.notes, ftxt].join(' ')).includes(q)) return true;
+    if (smartMatch([c.name, c.area, c.address, c.notes, ftxt].join(' '), q)) return true;
     return qd.length >= 3 && (numsOnly(c.phone).includes(qd) || numsOnly(c.phone2).includes(qd));
   });
   list.sort((a, b) => (a.status === STOPPED) - (b.status === STOPPED) || a.name.localeCompare(b.name, 'ar'));

@@ -1,6 +1,6 @@
 // App shell cache: the app opens even on a weak connection.
 // Network first, so a new version shows up as soon as it is online.
-const CACHE = 'fc-v6';
+const CACHE = 'fc-v7';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
