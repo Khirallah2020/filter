@@ -10,6 +10,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="الفلاتر">
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+  // Chrome and Edge offer the install once per page load, maybe before the app script runs.
+  window.__bip = null;
+  addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__bip = e; dispatchEvent(new Event('bip-ready')); });
+</script>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -854,7 +859,7 @@ function chrome(title, { back: showBack = false, tabs = null, action = '', total
   document.body.classList.toggle('has-total', total);
   $('#title').textContent = title;
   $('#backBtn').hidden = !showBack;
-  $('#hdrAct').innerHTML = (tabs && !standalone() ? `<button class="btn sm pri hinstall" data-act="install">${ic('download')} تثبيت</button>` : '') + action;
+  $('#hdrAct').innerHTML = (tabs && !standalone() && !INSTALLED ? `<button class="btn sm pri hinstall" data-act="install">${ic('download')} تثبيت</button>` : '') + action;
   $('#tabs').hidden = !tabs;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === tabs));
   requestAnimationFrame(placeLens);
@@ -900,6 +905,7 @@ function clientRow(c) {
       <div class="row-name">${esc(c.name)}</div>
       ${sub ? `<div class="row-sub">${sub}</div>` : ''}
       <div class="row-sub">${due}</div>
+      ${phoneProblem(c) ? `<div class="row-sub"><span class="badge red">${phoneProblem(c) === 'none' ? 'من غير رقم' : 'رقم غلط: ' + esc(c.phone)}</span></div>` : ''}
     </div>
     ${c.phone ? `<div class="row-acts">
       <a class="icbtn" href="${esc(telLink(c.phone))}" aria-label="اتصال">${ic('phone')}</a>
@@ -939,10 +945,21 @@ VIEWS.due = st => {
 };
 
 /* ---------- Clients ---------- */
+/** '' when the mobile number looks right, 'none' when there is none, 'bad' when it is not an Egyptian mobile. */
+function phoneProblem(c) {
+  const d = numsOnly(c.phone).replace(/^(0020|20)(?=1)/, '0');
+  if (!d) return 'none';
+  return /^01[0125]\d{8}$/.test(d) ? '' : 'bad';
+}
+const PHONE_FILTERS = [['', 'الكل'], ['none', 'من غير رقم'], ['bad', 'رقم غلط']];
 VIEWS.clients = () => {
   chrome('العملاء', { tabs: 'clients' });
+  const n = k => S.clients.filter(c => phoneProblem(c) === k).length;
+  const chips = PHONE_FILTERS.filter(([k]) => !k || n(k) || S.pf === k)
+    .map(([k, l]) => `<button type="button" class="chip${(S.pf || '') === k ? ' on' : ''}" data-act="phoneFilter" data-v="${k}">${l}${k ? ` (${n(k)})` : ''}</button>`).join('');
   return `
     <div class="search">${ic('search')}<input type="search" id="q" placeholder="دوّر بالاسم أو الموبايل أو المنطقة" value="${esc(S.q)}" autocomplete="off"></div>
+    ${chips.includes('data-v="none"') || chips.includes('data-v="bad"') ? `<div class="chips" style="margin:-2px 0 12px">${chips}</div>` : ''}
     <div id="clist"></div>
     <button class="fab" data-act="newClient">${ic('plus')} عميل جديد</button>`;
 };
@@ -954,6 +971,7 @@ AFTER.clients = () => {
 function drawClientList() {
   const q = norm(S.q), qd = numsOnly(S.q);
   let list = S.clients.filter(c => {
+    if (S.pf && phoneProblem(c) !== S.pf) return false;
     if (!q) return true;
     const ftxt = filtersOf(c.id).map(f => f.label + ' ' + f.filterType).join(' ');
     if (norm([c.name, c.area, c.address, c.notes, ftxt].join(' ')).includes(q)) return true;
@@ -963,7 +981,7 @@ function drawClientList() {
   const total = list.length;
   list = list.slice(0, 150);
   $('#clist').innerHTML = !total
-    ? `<div class="empty">${S.clients.length ? 'مفيش نتايج' : 'لسه مفيش عملاء. دوس "عميل جديد" تحت.'}</div>`
+    ? `<div class="empty">${S.pf ? 'كل الأرقام سليمة 👌' : S.clients.length ? 'مفيش نتايج' : 'لسه مفيش عملاء. دوس "عميل جديد" تحت.'}</div>`
     : `<div class="small muted" style="margin:0 6px 8px">${total} عميل${total > 150 ? ' · اكتب في البحث عشان تضيّق النتايج' : ''}</div>` + list.map(clientRow).join('');
 }
 
@@ -1301,7 +1319,8 @@ VIEWS.clientForm = st => {
   return `
     <div class="card">
       ${f('c_name', 'الاسم <span class="req">*</span>', c.name, 'text', 'autocomplete="off"')}
-      ${f('c_phone', 'موبايل', c.phone, 'tel', 'inputmode="tel" dir="ltr" style="text-align:right"')}
+      <label class="f"><span>موبايل</span><input type="tel" id="c_phone" value="${esc(c.phone || '')}" inputmode="tel" dir="ltr" style="text-align:right">
+        <span class="hint" id="c_phone_hint" style="color:var(--danger)"></span></label>
       ${f('c_phone2', 'موبايل تاني', c.phone2, 'tel', 'inputmode="tel" dir="ltr" style="text-align:right"')}
       ${suggField('c_area', 'المنطقة', c.area, areas)}
       ${f('c_address', 'العنوان بالتفصيل', c.address)}
@@ -1311,6 +1330,12 @@ VIEWS.clientForm = st => {
     </div>
     ${ex ? '' : '<div class="small muted" style="margin:0 6px 12px">بعد الحفظ هتضيف فلاتر العميل (نوع كل فلتر وعدد مراحله).</div>'}
     <div class="savebar"><button class="btn pri block" data-act="saveClient">${ex ? 'حفظ التعديلات' : 'التالي: الفلاتر'}</button></div>`;
+};
+
+AFTER.clientForm = () => {
+  const i = $('#c_phone'), h = $('#c_phone_hint');
+  const upd = () => { h.textContent = i.value.trim() && phoneProblem({ phone: i.value }) ? 'الموبايل 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015' : ''; };
+  i.addEventListener('input', upd); upd();
 };
 
 /* ---------- Filter form ---------- */
@@ -1354,6 +1379,7 @@ VIEWS.login = () => {
       <div class="logo">${ic('drop')}</div>
       <h2>متابعة عملاء الفلاتر</h2>
       <p class="sub">سجّل دخولك عشان تكمل</p>
+      ${standalone() || INSTALLED ? '' : `<button type="button" class="btn sm" data-act="install" style="margin:-8px auto 16px;display:flex">${ic('download')} ثبّت التطبيق</button>`}
       <div class="card">
         <label class="f"><span>اسم المستخدم</span>
           <input type="text" id="l_user" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" dir="ltr" style="text-align:right" required></label>
@@ -1392,20 +1418,21 @@ async function storeCredential(id, password, name) {
 }
 
 /* ---------- Install (PWA) ---------- */
-let installEvt = null;
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault();
-  installEvt = e;
+let installEvt = window.__bip || null, INSTALLED = false;
+window.addEventListener('bip-ready', () => {
+  installEvt = window.__bip;
   if (S.user && ['due', 'account'].includes(S.cur.view)) render(S.cur);
 });
-window.addEventListener('appinstalled', () => { installEvt = null; toast('اتثبت التطبيق ✓'); });
+window.addEventListener('appinstalled', () => { installEvt = null; INSTALLED = true; toast('اتثبت التطبيق ✓ افتحه من الأيقونة'); if (S.user || S.cur.view === 'login') render(S.cur); });
+// Already installed on this device? (Chrome on Android and Windows answer this.)
+if (navigator.getInstalledRelatedApps) navigator.getInstalledRelatedApps().then(l => { if (l.length) { INSTALLED = true; if (S.user || S.cur.view === 'login') render(S.cur); } }).catch(() => {});
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const UA = navigator.userAgent;
 const isAndroid = /android/i.test(UA);
 const inAppBrowser = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)/i.test(UA);
 function installCard(where) {
-  if (standalone()) return '';
+  if (standalone() || INSTALLED) return '';
   if (where === 'home' && localStorage.getItem('fc_noinstall')) return '';
   return `<div class="note info"><span>ثبّت التطبيق على ${isAndroid || isIOS ? 'الموبايل' : 'الكمبيوتر'} عشان يفتح بأيقونة زي أي تطبيق، من غير المتصفح</span>
     <button class="btn sm pri" data-act="install">${ic('download')} ثبّت</button>
@@ -1574,10 +1601,23 @@ const ACTIONS = {
   flush: () => { if (!navigator.onLine) return toast('لسه مفيش نت', true); flushOutbox(); },
   eye: el => { const i = el.parentNode.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; },
   logout: () => { if (confirm('تسجيل الخروج من الجهاز ده؟')) logout(); },
-  install: async () => {
-    if (!installEvt) return installSteps(); // the browser gave no prompt: show the steps for this device
-    installEvt.prompt();
-    const { outcome } = await installEvt.userChoice;
+  install: async el => {
+    if (INSTALLED) return toast('التطبيق متثبت بالفعل. افتحه من الأيقونة', false);
+    const canPrompt = !isIOS && !inAppBrowser && !/Firefox/.test(UA);
+    if (!installEvt && canPrompt) {
+      // Chrome/Edge may send the offer a moment late: wait a little, still inside the tap
+      if (el) { el.disabled = true; el.dataset.txt = el.innerHTML; el.textContent = 'لحظة...'; }
+      await new Promise(res => {
+        const t = setTimeout(res, 3500);
+        window.addEventListener('bip-ready', () => { clearTimeout(t); res(); }, { once: true });
+      });
+      if (el && el.isConnected) { el.disabled = false; el.innerHTML = el.dataset.txt; }
+      installEvt = window.__bip;
+    }
+    if (!installEvt) return installSteps(); // no offer from the browser (iPhone, in-app browser, Firefox): show the steps
+    const evt = installEvt; installEvt = window.__bip = null; // an offer can be used only once
+    evt.prompt();
+    const { outcome } = await evt.userChoice;
     installEvt = null;
     if (outcome === 'accepted') toast('جاري التثبيت ✓');
     render(S.cur);
@@ -1671,6 +1711,8 @@ const ACTIONS = {
   saveClient: async el => {
     const id = S.cur.id || '';
     const data = { id: id || genId('C'), name: val('c_name'), phone: val('c_phone'), phone2: val('c_phone2'), area: val('c_area'), address: val('c_address'), notes: val('c_notes') };
+    if (data.phone && !phoneProblem(data)) // number fixed: drop the import's warning from the notes
+      data.notes = data.notes.split(' · ').filter(x => !x.startsWith('⚠️ رقم الموبايل')).join(' · ');
     if ($('#c_status')) data.status = val('c_status');
     if ($('#c_next')) data.nextDue = val('c_next');
     if (!data.name) return toast('اكتب اسم العميل', true);
@@ -1685,6 +1727,7 @@ const ACTIONS = {
       else { toast('اتضاف العميل ✓ ضيف فلاتره'); go('filterForm', { clientId: r.client.id, first: 1 }, true); }
     } catch (e) { busy(el, false); toast(errMsg(e), true); }
   },
+  phoneFilter: el => { S.pf = el.dataset.v; render(S.cur); },
   pickStages: el => { $('#ff_stages').value = el.dataset.v; onlyThis(el); },
   pickLabel: el => {
     const i = $('#ff_label');
