@@ -824,6 +824,32 @@ window.addEventListener('offline', drawBanner);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) flushOutbox(); });
 setInterval(flushOutbox, 45000);
 
+/* Live updates: every 30 s, and when the app comes back to the screen, ask the
+   server whether anything changed. Only then reload, and redraw the list or
+   client page in place. Forms being filled are never redrawn. */
+let syncing = false;
+const LIVE_VIEWS = ['due', 'clients', 'client'];
+async function syncTick() {
+  if (syncing || DEMO || !S.user || document.hidden || !navigator.onLine) return;
+  syncing = true;
+  try {
+    if (S.outbox.length) await flushOutbox();
+    const { stamp } = await api('ping');
+    if (!stamp || stamp === S.stamp) return;
+    const keep = S.cur.view === 'client' ? S.cur.id : null, old = keep && S.hist[keep];
+    await loadData();
+    S.hist = old ? { [keep]: old } : {}; // keep the open page's history on screen until the new one arrives
+    if (!$('#sheet').hidden) return;
+    if (S.cur.view === 'clients' && document.activeElement === $('#q')) return drawClientList();
+    if (LIVE_VIEWS.includes(S.cur.view)) softRender();
+  } catch (_) { /* offline or busy: try again next time */ }
+  finally { syncing = false; }
+}
+function softRender() { const y = window.scrollY; render(S.cur); window.scrollTo(0, y); }
+setInterval(syncTick, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTick(); });
+window.addEventListener('online', () => syncTick());
+
 function drawBanner() {
   const b = $('#banner');
   if (!S.user || S.cur.view === 'login') { b.innerHTML = ''; return; }
@@ -930,8 +956,10 @@ VIEWS.due = st => {
   const m = new Date().getMonth();
   const list = lists[tab];
   const empty = { now: 'مفيش حد محتاج متابعة الشهر ده 👌', next: 'مفيش مواعيد الشهر الجاي', none: 'كل العملاء ليهم مواعيد' }[tab];
+  const fix = S.clients.filter(c => phoneProblem(c)).length;
   return `
     ${installCard('home')}
+    ${fix ? `<div class="note amb row" data-act="fixPhones" style="cursor:pointer"><span style="flex:1">⚠️ ${fix} ${fix === 1 ? 'عميل رقمه' : 'عملاء أرقامهم'} ناقصة أو غلط</span><b>صلّحهم ‹</b></div>` : ''}
     <div class="summary">
       <div class="card"><b>${lists.now.length}</b><span class="small muted">مطلوب في ${MONTHS[m]}</span></div>
       <div class="card ${late ? 'red' : ''}"><b>${late}</b><span class="small muted">متأخرين</span></div>
@@ -951,15 +979,16 @@ function phoneProblem(c) {
   if (!d) return 'none';
   return /^01[0125]\d{8}$/.test(d) ? '' : 'bad';
 }
-const PHONE_FILTERS = [['', 'الكل'], ['none', 'من غير رقم'], ['bad', 'رقم غلط']];
+const PHONE_FILTERS = [['', 'الكل'], ['any', 'محتاج تصليح'], ['none', 'من غير رقم'], ['bad', 'رقم غلط']];
+const phoneMatch = (c, k) => (k === 'any' ? !!phoneProblem(c) : phoneProblem(c) === k);
 VIEWS.clients = () => {
   chrome('العملاء', { tabs: 'clients' });
-  const n = k => S.clients.filter(c => phoneProblem(c) === k).length;
+  const n = k => S.clients.filter(c => phoneMatch(c, k)).length;
   const chips = PHONE_FILTERS.filter(([k]) => !k || n(k) || S.pf === k)
     .map(([k, l]) => `<button type="button" class="chip${(S.pf || '') === k ? ' on' : ''}" data-act="phoneFilter" data-v="${k}">${l}${k ? ` (${n(k)})` : ''}</button>`).join('');
   return `
     <div class="search">${ic('search')}<input type="search" id="q" placeholder="دوّر بالاسم أو الموبايل أو المنطقة" value="${esc(S.q)}" autocomplete="off"></div>
-    ${chips.includes('data-v="none"') || chips.includes('data-v="bad"') ? `<div class="chips" style="margin:-2px 0 12px">${chips}</div>` : ''}
+    ${n('any') || S.pf ? `<div class="chips" style="margin:-2px 0 12px">${chips}</div>` : ''}
     <div id="clist"></div>
     <button class="fab" data-act="newClient">${ic('plus')} عميل جديد</button>`;
 };
@@ -971,7 +1000,7 @@ AFTER.clients = () => {
 function drawClientList() {
   const q = norm(S.q), qd = numsOnly(S.q);
   let list = S.clients.filter(c => {
-    if (S.pf && phoneProblem(c) !== S.pf) return false;
+    if (S.pf && !phoneMatch(c, S.pf)) return false;
     if (!q) return true;
     const ftxt = filtersOf(c.id).map(f => f.label + ' ' + f.filterType).join(' ');
     if (norm([c.name, c.area, c.address, c.notes, ftxt].join(' ')).includes(q)) return true;
@@ -1728,6 +1757,7 @@ const ACTIONS = {
     } catch (e) { busy(el, false); toast(errMsg(e), true); }
   },
   phoneFilter: el => { S.pf = el.dataset.v; render(S.cur); },
+  fixPhones: () => { S.pf = 'any'; S.q = ''; S.depth = 0; go('clients', {}, true); },
   pickStages: el => { $('#ff_stages').value = el.dataset.v; onlyThis(el); },
   pickLabel: el => {
     const i = $('#ff_label');
@@ -1774,7 +1804,7 @@ document.addEventListener('click', e => {
    ========================================================= */
 async function loadData() {
   const d = await api('bootstrap');
-  Object.assign(S, { settings: d.settings, clients: d.clients, filters: d.filters || [], user: d.user });
+  Object.assign(S, { settings: d.settings, clients: d.clients, filters: d.filters || [], user: d.user, stamp: d.stamp });
   // re-apply what is still waiting in the outbox, so it shows until it is sent
   S.outbox.forEach(o => { try { applyResult(localEngine(o.args.clientId)[o.action](o.args)); } catch (_) {} });
   saveCache();
