@@ -646,11 +646,22 @@ const DEMO = location.protocol === 'file:'; // demo data only when the file is o
 const TOKEN_KEY = 'fc_token', CACHE_KEY = 'fc_cache2', OUTBOX_KEY = 'fc_outbox', FAILED_KEY = 'fc_failed';
 let MOCK = null;
 
+/** The app's own view of the connection: the phone's flag, plus whether the server really answered. */
+function netState(down) {
+  if (S.netDown === down) return;
+  const back = S.netDown && !down;
+  S.netDown = down;
+  drawBanner();
+  if (back) toast('النت رجع ✓');
+}
+const isOffline = () => !navigator.onLine || S.netDown;
+
 async function api(action, args = {}) {
   if (DEMO) {
     MOCK = MOCK || makeMockServer();
     await new Promise(r => setTimeout(r, 180));
-    if (!navigator.onLine) { const e = new Error('مفيش إنترنت'); e.net = true; throw e; }
+    if (!navigator.onLine) { netState(true); const e = new Error('مفيش إنترنت'); e.net = true; throw e; }
+    netState(false);
     return JSON.parse(JSON.stringify(MOCK[action](JSON.parse(JSON.stringify(args)))));
   }
   let res;
@@ -661,10 +672,12 @@ async function api(action, args = {}) {
       body: JSON.stringify({ action, args, token: getToken() })
     });
   } catch (e) {
+    netState(true);
     const err = new Error('مفيش اتصال بالإنترنت');
     err.net = true;
     throw err;
   }
+  netState(false);
   let j;
   try { j = await res.json(); } catch (e) { const err = new Error('السيرفر مردش صح. حاول تاني بعد شوية.'); err.net = true; throw err; }
   if (!j.ok) {
@@ -834,6 +847,8 @@ let flushing = false;
 async function flushOutbox() {
   if (flushing || !S.outbox.length || !S.user) return;
   flushing = true;
+  S.syncing = true;
+  drawBanner();
   let sent = 0;
   try {
     while (S.outbox.length) {
@@ -851,7 +866,7 @@ async function flushOutbox() {
       S.outbox.shift();
       saveOutbox();
     }
-  } finally { flushing = false; }
+  } finally { flushing = false; S.syncing = false; drawBanner(); }
   if (sent) {
     toast(`اتبعت ${sent} ${sent === 1 ? 'عملية' : 'عمليات'} كانوا مستنيين النت ✓`);
     S.hist = {};
@@ -859,7 +874,7 @@ async function flushOutbox() {
     if (['due', 'clients', 'client'].includes(S.cur.view)) render(S.cur);
   }
 }
-window.addEventListener('online', () => { drawBanner(); flushOutbox(); });
+window.addEventListener('online', () => { S.netDown = false; drawBanner(); if (S.user) toast(S.outbox.length ? 'النت رجع ✓ بنزامن...' : 'النت رجع ✓'); flushOutbox(); });
 window.addEventListener('offline', drawBanner);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) flushOutbox(); });
 setInterval(flushOutbox, 45000);
@@ -870,7 +885,7 @@ setInterval(flushOutbox, 45000);
 let syncing = false;
 const LIVE_VIEWS = ['due', 'clients', 'client', 'money'];
 async function syncTick() {
-  if (syncing || DEMO || !S.user || document.hidden || !navigator.onLine) return;
+  if (syncing || DEMO || !S.user || document.hidden || !navigator.onLine) return; // the 'online' event wakes it up
   syncing = true;
   try {
     if (S.outbox.length) await flushOutbox();
@@ -896,9 +911,10 @@ function drawBanner() {
   if (!S.user || S.cur.view === 'login') { b.innerHTML = ''; return; }
   let h = '';
   if (DEMO) h += '<div class="note amb small">وضع تجريبي: البيانات للتجربة ومش بتتحفظ</div>';
-  if (!navigator.onLine) h += '<div class="note amb small">مفيش إنترنت: بتشوف آخر نسخة محفوظة، والزيارات هتتبعت لما النت يرجع</div>';
+  if (isOffline()) h += '<div class="note amb small">📴 مفيش إنترنت: شغال عادي من غير نت. كل اللي بتسجله محفوظ على الموبايل حتى لو اتقفل، وهيتبعت لوحده أول ما النت يرجع.</div>';
   if (S.failed.length) h += `<div class="note red small" style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span>⚠️ ${S.failed.length} ${S.failed.length === 1 ? 'عملية' : 'عمليات'} السيرفر رفضها</span><button class="btn sm" data-act="showFailed">التفاصيل</button></div>`;
-  if (S.outbox.length) h += `<div class="note info small"><span>${ic('cloud')} ${S.outbox.length} ${S.outbox.length === 1 ? 'عملية مستنية' : 'عمليات مستنية'} النت</span><button class="btn sm" data-act="flush">ابعت دلوقتي</button></div>`;
+  if (S.syncing) h += `<div class="note info small"><span>🔄 بنزامن... بنبعت ${S.outbox.length} ${S.outbox.length === 1 ? 'عملية' : 'عمليات'}</span></div>`;
+  else if (S.outbox.length) h += `<div class="note info small"><span>${ic('cloud')} ${S.outbox.length} ${S.outbox.length === 1 ? 'عملية مستنية' : 'عمليات مستنية'} النت</span><button class="btn sm" data-act="flush">ابعت دلوقتي</button></div>`;
   b.innerHTML = h;
 }
 
@@ -986,13 +1002,16 @@ function clientRowAt(c, dueOn) {
 /* ---------- Places: governorate › city › area ---------- */
 const placeKey = c => c.area || c.city || '';
 const placeOk = c => !S.place || (S.place === '—' ? !placeKey(c) : placeKey(c) === S.place);
-const placeFull = c => [c.governorate, c.city, c.area].filter(Boolean).join(' › ');
+const placeFull = c => [c.governorate, c.city && 'مركز ' + c.city, c.area || (c.city && 'مدينة ' + c.city)].filter(Boolean).join(' › ');
+// Menoufia's markazes: each has villages, and a city with the markaz's own name.
+const MENOUFIA = ['شبين الكوم', 'منوف', 'سرس الليان', 'أشمون', 'الباجور', 'قويسنا', 'بركة السبع', 'تلا', 'الشهداء', 'السادات'];
 function placeChips() {
   const cnt = new Map();
   S.clients.forEach(c => { const k = placeKey(c) || '—'; cnt.set(k, (cnt.get(k) || 0) + 1); });
   if (cnt.size < 2 && !S.place) return '';
   const keys = [...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a));
-  return `<div class="mscroll">${[['', 'كل المناطق']].concat(keys.map(k => [k, `${k === '—' ? 'من غير منطقة' : k} (${cnt.get(k)})`]))
+  const isCity = k => S.clients.some(c => !c.area && c.city === k) && !S.clients.some(c => c.area === k);
+  return `<div class="mscroll">${[['', 'كل المناطق']].concat(keys.map(k => [k, `${k === '—' ? 'من غير منطقة' : isCity(k) ? 'مدينة ' + k : k} (${cnt.get(k)})`]))
     .map(([k, l]) => `<button type="button" class="chip${(S.place || '') === k ? ' on' : ''}" data-act="placeFilter" data-v="${esc(k)}">${esc(l)}</button>`).join('')}</div>`;
 }
 
@@ -1426,8 +1445,8 @@ VIEWS.clientForm = st => {
         <span class="hint" id="c_phone_hint" style="color:var(--danger)"></span></label>
       ${f('c_phone2', 'موبايل تاني', c.phone2, 'tel', 'inputmode="tel" dir="ltr" style="text-align:right"')}
       ${suggField('c_gov', 'المحافظة', ex ? c.governorate : common('governorate'), uniq('governorate'), '', true)}
-      ${suggField('c_city', 'المدينة / المركز', ex ? c.city : common('city'), uniq('city'), '', true)}
-      ${suggField('c_area', 'المنطقة / القرية <span class="small muted" style="font-weight:500">(فاضية لو في المدينة نفسها)</span>', c.area, areas, '', true)}
+      ${suggField('c_city', 'المركز', ex ? c.city : common('city'), [...new Set([...uniq('city'), ...MENOUFIA])], '', true)}
+      ${suggField('c_area', 'القرية <span class="small muted" style="font-weight:500">(فاضية لو في مدينة المركز نفسها)</span>', c.area, areas, '', true)}
       ${f('c_address', 'الوصف (علامة مميزة، مثلاً: بجوار مسجد...)', c.address)}
       ${ex ? `<label class="f"><span>الموعد القادم (لو عايز تغيره بإيدك)</span>${dateField('id="c_next"', c.nextDue, { clear: true, ph: 'مفيش موعد' })}</label>` : ''}
       ${ex ? `<div class="f"><span class="flabel">الحالة</span>${segField('c_status', [[ACTIVE, 'نشط'], [STOPPED, 'متوقف']], c.status === STOPPED ? STOPPED : ACTIVE)}</div>` : ''}
