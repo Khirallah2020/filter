@@ -363,6 +363,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 .cal-months .chip { text-align: center; padding: 12px 4px; border-radius: 14px; }
 .cal-foot { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
 
+/* a row of chips that scrolls sideways inside itself, never the page */
+.mscroll { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; margin-bottom: 4px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.mscroll::-webkit-scrollbar { display: none; }
+.mscroll .chip { flex: none; white-space: nowrap; }
+.loader { text-align: center; padding: 40px 0; color: var(--muted); }
+.loader .spin { margin: 0 auto 10px; }
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root { --bar-bg: rgba(255,255,255,.96); }
 }
@@ -382,6 +389,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
   <span class="lens" aria-hidden="true"></span>
   <button data-act="nav" data-v="due"></button>
   <button data-act="nav" data-v="clients"></button>
+  <button data-act="nav" data-v="money"></button>
   <button data-act="nav" data-v="account"></button>
 </nav>
 <div id="toast" role="status"></div>
@@ -410,6 +418,7 @@ const ICONS = {
   check: '<path d="M20 6L9 17l-5-5"/>',
   filter: '<rect x="7" y="2" width="10" height="20" rx="3"/><path d="M7 7h10M7 12h10M7 17h10"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/>',
   cloud: '<path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 1 0 6 16.9"/><path d="M12 13v8M9 18l3 3 3-3"/>'
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -483,6 +492,13 @@ function smartMatch(hay, q) {
   return q.split(' ').every(w => h.includes(w)) || h.replace(/ /g, '').includes(q.replace(/ /g, ''));
 }
 const numsOnly = s => toLatin(s).replace(/\D/g, '');
+/** Login details as typed on any phone keyboard: same rules as the server. */
+function cleanUser(v) {
+  let s = toLatin(v).trim().toLowerCase();
+  if (/^[\d+\-\s()]+$/.test(s)) s = s.replace(/\D/g, '').replace(/^(0020|20)(?=1)/, '0');
+  return s.replace(/\s+/g, '');
+}
+const cleanPass = v => toLatin(v).trim();
 const num = v => { const n = parseFloat(toLatin(v).replace(/[^\d.]/g, '')); return isFinite(n) ? n : 0; };
 const money = n => `${Math.round(n).toLocaleString('en-US')} ج`;
 const genId = p => p + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -594,18 +610,22 @@ function segField(id, opts, cur, disabled) {
 
 // Text field with suggestions from earlier entries
 const SUGG = {};
-function suggField(id, label, value, options, extra = '') {
+function suggField(id, label, value, options, extra = '', always = false) {
   SUGG[id] = options;
+  const chips = always ? suggChips(id, value, '') : '';
   return `<label class="f"><span>${label}</span><input type="text" id="${id}" value="${esc(value || '')}" data-sugg="${id}" autocomplete="off" ${extra}>
-    <span class="sugg" id="sg-${id}" hidden></span></label>`;
+    <span class="sugg" id="sg-${id}"${always ? ' data-keep="1"' : ''}${chips ? '' : ' hidden'}>${chips}</span></label>`;
+}
+function suggChips(id, value, q) {
+  const cur = norm(value);
+  return (SUGG[id] || []).filter(o => norm(o) !== cur && (!q || norm(o).includes(q))).slice(0, 8)
+    .map(o => `<button type="button" class="chip" data-act="sugg" data-for="${esc(id)}" data-v="${esc(o)}">${esc(o)}</button>`).join('');
 }
 function showSugg(inp, all) {
   const box = document.getElementById('sg-' + inp.dataset.sugg);
   if (!box) return;
-  const cur = norm(inp.value), q = all ? '' : cur; // on focus offer everything, while typing filter
-  const list = (SUGG[inp.dataset.sugg] || []).filter(o => norm(o) !== cur && (!q || norm(o).includes(q))).slice(0, 8);
-  box.innerHTML = list.map(o => `<button type="button" class="chip" data-act="sugg" data-for="${esc(inp.id)}" data-v="${esc(o)}">${esc(o)}</button>`).join('');
-  box.hidden = !list.length;
+  box.innerHTML = suggChips(inp.dataset.sugg, inp.value, all ? '' : norm(inp.value)); // on focus offer everything, while typing filter
+  box.hidden = !box.innerHTML;
 }
 const isSugg = el => el && el.dataset && el.dataset.sugg;
 document.addEventListener('focusin', e => { if (isSugg(e.target)) showSugg(e.target, true); });
@@ -613,7 +633,7 @@ document.addEventListener('input', e => { if (isSugg(e.target)) showSugg(e.targe
 document.addEventListener('focusout', e => {
   if (!isSugg(e.target)) return;
   const box = document.getElementById('sg-' + e.target.dataset.sugg);
-  setTimeout(() => { if (box && document.activeElement !== e.target) box.hidden = true; }, 250);
+  setTimeout(() => { if (!box || document.activeElement === e.target) return; if (box.dataset.keep) showSugg(e.target, true); else box.hidden = true; }, 250);
 });
 document.addEventListener('mousedown', e => { if (e.target.closest('.sugg')) e.preventDefault(); }); // keep the field focused
 
@@ -623,7 +643,7 @@ document.addEventListener('mousedown', e => { if (e.target.closest('.sugg')) e.p
    ========================================================= */
 const API_URL = 'https://script.google.com/macros/s/AKfycbzXaSpue-NgL-LyerH9i_qN0N4EWb1qx-xPLGDShgEVasIHpk6wMlm5REmrp1QsM7rE/exec';
 const DEMO = location.protocol === 'file:'; // demo data only when the file is opened from disk, never on the live site
-const TOKEN_KEY = 'fc_token', CACHE_KEY = 'fc_cache2', OUTBOX_KEY = 'fc_outbox';
+const TOKEN_KEY = 'fc_token', CACHE_KEY = 'fc_cache2', OUTBOX_KEY = 'fc_outbox', FAILED_KEY = 'fc_failed';
 let MOCK = null;
 
 async function api(action, args = {}) {
@@ -664,10 +684,12 @@ function setToken(t, remember) {
   (keep ? localStorage : sessionStorage).setItem(TOKEN_KEY, t);
 }
 function logout(expired) {
-  if (!expired && S.outbox.length && !confirm(`في ${S.outbox.length} عملية لسه متبعتتش. لو خرجت هتضيع. تخرج برضه؟`)) return;
-  [TOKEN_KEY, CACHE_KEY, OUTBOX_KEY].forEach(k => localStorage.removeItem(k));
+  const pending = S.outbox.length + S.failed.length;
+  if (!expired && pending && !confirm(`في ${pending} عملية لسه متبعتتش. لو خرجت هتضيع. تخرج برضه؟`)) return;
+  // A logout forced by the server (expired login) keeps the unsent work; it goes out after the next login.
+  (expired ? [TOKEN_KEY, CACHE_KEY] : [TOKEN_KEY, CACHE_KEY, OUTBOX_KEY, FAILED_KEY]).forEach(k => localStorage.removeItem(k));
   sessionStorage.removeItem(TOKEN_KEY);
-  Object.assign(S, { clients: [], filters: [], hist: {}, user: null, depth: 0, outbox: [] });
+  Object.assign(S, { clients: [], filters: [], hist: {}, user: null, depth: 0, rep: {} }, expired ? {} : { outbox: [], failed: [] });
   go('login', {}, true);
   if (expired) toast('سجّل الدخول تاني', true);
 }
@@ -675,7 +697,7 @@ function logout(expired) {
 /* =========================================================
    State
    ========================================================= */
-const S = { settings: {}, clients: [], filters: [], user: null, hist: {}, cur: { view: 'due' }, depth: 0, q: '', users: [], outbox: [] };
+const S = { settings: {}, clients: [], filters: [], user: null, hist: {}, cur: { view: 'due' }, depth: 0, q: '', users: [], outbox: [], failed: [], rep: {}, limit: 100, place: '' };
 const byId = id => S.clients.find(c => c.id === id);
 const filtersOf = cid => S.filters.filter(f => f.clientId === cid)
   .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
@@ -693,7 +715,7 @@ function applyResult(r) {
 }
 function saveCache() {
   if (!S.user) return;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ settings: S.settings, clients: S.clients, filters: S.filters, user: S.user })); } catch (_) {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ settings: S.settings, clients: S.clients, filters: S.filters, user: S.user, hist: S.hist })); } catch (_) {}
 }
 
 /* =========================================================
@@ -728,7 +750,7 @@ function makeEngine(db, who) {
       if (!a.name) throw new Error('اكتب اسم العميل');
       let c = db.clients.find(x => x.id === a.id);
       if (!c) { c = { id: a.id || genId('C'), createdAt: now(), status: ACTIVE, lastVisit: '', nextDue: '' }; db.clients.push(c); }
-      ['name', 'phone', 'phone2', 'area', 'address', 'nextDue', 'status', 'notes'].forEach(k => { if (k in a) c[k] = a[k]; });
+      ['name', 'phone', 'phone2', 'governorate', 'city', 'area', 'address', 'nextDue', 'status', 'notes'].forEach(k => { if (k in a) c[k] = a[k]; });
       c.status = c.status || ACTIVE;
       return { client: c };
     },
@@ -779,8 +801,13 @@ function makeEngine(db, who) {
    outbox and go out by themselves. Ids are made on the phone,
    so sending one twice never makes a duplicate.
    ========================================================= */
-const OFFLINE_OK = new Set(['saveVisit', 'saveCall', 'deleteRecord']);
-function loadOutbox() { try { S.outbox = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch (_) { S.outbox = []; } }
+const OFFLINE_OK = new Set(['saveVisit', 'saveCall', 'deleteRecord', 'saveClient', 'saveFilter']);
+function loadOutbox() {
+  try { S.outbox = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch (_) { S.outbox = []; }
+  try { S.failed = JSON.parse(localStorage.getItem(FAILED_KEY) || '[]'); } catch (_) { S.failed = []; }
+}
+function saveFailed() { localStorage.setItem(FAILED_KEY, JSON.stringify(S.failed)); drawBanner(); }
+const ACT_NAMES = { saveVisit: 'زيارة', saveCall: 'مكالمة', deleteRecord: 'مسح', saveClient: 'بيانات عميل', saveFilter: 'فلتر' };
 function saveOutbox() { localStorage.setItem(OUTBOX_KEY, JSON.stringify(S.outbox)); drawBanner(); }
 const isPending = id => S.outbox.some(o => o.args.visitId === id || o.args.id === id);
 function localEngine(cid) {
@@ -816,7 +843,10 @@ async function flushOutbox() {
         sent++;
       } catch (e) {
         if (e.net || e.code === 'AUTH') break;
-        toast('عملية متحفظتش: ' + errMsg(e), true); // the server refused it: drop it, or it blocks the rest
+        // the server refused it: keep it aside (never lost) so the rest can go out
+        S.failed.push(Object.assign({}, item, { error: errMsg(e) }));
+        saveFailed();
+        toast('السيرفر رفض عملية. شوف التفاصيل فوق', true);
       }
       S.outbox.shift();
       saveOutbox();
@@ -838,7 +868,7 @@ setInterval(flushOutbox, 45000);
    server whether anything changed. Only then reload, and redraw the list or
    client page in place. Forms being filled are never redrawn. */
 let syncing = false;
-const LIVE_VIEWS = ['due', 'clients', 'client'];
+const LIVE_VIEWS = ['due', 'clients', 'client', 'money'];
 async function syncTick() {
   if (syncing || DEMO || !S.user || document.hidden || !navigator.onLine) return;
   syncing = true;
@@ -849,6 +879,7 @@ async function syncTick() {
     const keep = S.cur.view === 'client' ? S.cur.id : null, old = keep && S.hist[keep];
     await loadData();
     S.hist = old ? { [keep]: old } : {}; // keep the open page's history on screen until the new one arrives
+    S.rep = {};
     if (!$('#sheet').hidden) return;
     if (S.cur.view === 'clients' && document.activeElement === $('#q')) return drawClientList();
     if (LIVE_VIEWS.includes(S.cur.view)) softRender();
@@ -866,6 +897,7 @@ function drawBanner() {
   let h = '';
   if (DEMO) h += '<div class="note amb small">وضع تجريبي: البيانات للتجربة ومش بتتحفظ</div>';
   if (!navigator.onLine) h += '<div class="note amb small">مفيش إنترنت: بتشوف آخر نسخة محفوظة، والزيارات هتتبعت لما النت يرجع</div>';
+  if (S.failed.length) h += `<div class="note red small" style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span>⚠️ ${S.failed.length} ${S.failed.length === 1 ? 'عملية' : 'عمليات'} السيرفر رفضها</span><button class="btn sm" data-act="showFailed">التفاصيل</button></div>`;
   if (S.outbox.length) h += `<div class="note info small"><span>${ic('cloud')} ${S.outbox.length} ${S.outbox.length === 1 ? 'عملية مستنية' : 'عمليات مستنية'} النت</span><button class="btn sm" data-act="flush">ابعت دلوقتي</button></div>`;
   b.innerHTML = h;
 }
@@ -927,14 +959,15 @@ function render(st) {
    ========================================================= */
 const VIEWS = {}, AFTER = {};
 
-function clientRow(c) {
+function clientRow(c) { return clientRowAt(c, c.nextDue); }
+function clientRowAt(c, dueOn) {
   const t = today();
   const late = c.status !== STOPPED && isDate(c.nextDue) && c.nextDue < t;
   const fs = workingFilters(c.id);
   const fpart = fs.length > 1 ? `${fs.length} فلاتر` : fs[0] ? `${filterName(fs[0])} · ${fs[0].stages} مراحل` : '';
-  const sub = [c.area, fpart].filter(Boolean).map(esc).join(' · ');
+  const sub = [c.area || c.city, fpart].filter(Boolean).map(esc).join(' · ');
   const due = c.status === STOPPED ? '<span class="badge">متوقف</span>'
-    : c.nextDue ? `${dueBadge(c.nextDue)} <span class="small muted">${fmtDate(c.nextDue)}</span>`
+    : dueOn ? `${dueBadge(dueOn)} <span class="small muted">${fmtDate(dueOn)}</span>`
     : '<span class="badge">بدون موعد</span>';
   return `<div class="card row${late ? ' late' : ''}${c.status === STOPPED ? ' off' : ''}" data-act="open" data-id="${esc(c.id)}">
     <div class="row-main">
@@ -950,36 +983,61 @@ function clientRow(c) {
   </div>`;
 }
 
+/* ---------- Places: governorate › city › area ---------- */
+const placeKey = c => c.area || c.city || '';
+const placeOk = c => !S.place || (S.place === '—' ? !placeKey(c) : placeKey(c) === S.place);
+const placeFull = c => [c.governorate, c.city, c.area].filter(Boolean).join(' › ');
+function placeChips() {
+  const cnt = new Map();
+  S.clients.forEach(c => { const k = placeKey(c) || '—'; cnt.set(k, (cnt.get(k) || 0) + 1); });
+  if (cnt.size < 2 && !S.place) return '';
+  const keys = [...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a));
+  return `<div class="mscroll">${[['', 'كل المناطق']].concat(keys.map(k => [k, `${k === '—' ? 'من غير منطقة' : k} (${cnt.get(k)})`]))
+    .map(([k, l]) => `<button type="button" class="chip${(S.place || '') === k ? ' on' : ''}" data-act="placeFilter" data-v="${esc(k)}">${esc(l)}</button>`).join('')}</div>`;
+}
+
 /* ---------- Follow-ups (home) ---------- */
 VIEWS.due = st => {
   chrome('المتابعات', { tabs: 'due', action: `<button class="hbtn" data-act="refresh" aria-label="تحديث">${ic('refresh')}</button>` });
   const tab = st.tab || 'now';
-  const t = today(), [, mEnd] = monthRange(0), [nS, nE] = monthRange(1);
-  const act = S.clients.filter(c => c.status !== STOPPED);
+  const t = today(), [, mEnd] = monthRange(0), m = new Date().getMonth();
+  const act = S.clients.filter(c => c.status !== STOPPED && placeOk(c));
   const sortDue = (a, b) => (a.nextDue || '').localeCompare(b.nextDue || '') || a.name.localeCompare(b.name, 'ar');
-  const lists = {
-    now: act.filter(c => isDate(c.nextDue) && c.nextDue <= mEnd).sort(sortDue),
-    next: act.filter(c => isDate(c.nextDue) && c.nextDue >= nS && c.nextDue <= nE).sort(sortDue),
-    none: act.filter(c => !isDate(c.nextDue)).sort(sortDue)
-  };
-  const late = lists.now.filter(c => c.nextDue < t).length;
-  const m = new Date().getMonth();
-  const list = lists[tab];
-  const empty = { now: 'مفيش حد محتاج متابعة الشهر ده 👌', next: 'مفيش مواعيد الشهر الجاي', none: 'كل العملاء ليهم مواعيد' }[tab];
+  const now = act.filter(c => isDate(c.nextDue) && c.nextDue <= mEnd).sort(sortDue);
+  const none = act.filter(c => !isDate(c.nextDue)).sort(sortDue);
+  const late = now.filter(c => c.nextDue < t).length;
+  // A later month lists every client that is, or has a filter, due in it.
+  const months = [];
+  for (let i = 1; i <= 12; i++) months.push(monthRange(i)[0].slice(0, 7));
+  const dueIn = (c, mk) => [c.nextDue, ...workingFilters(c.id).map(f => f.nextDue)].filter(d => isDate(d) && d.startsWith(mk)).sort()[0];
+  const inMonth = mk => act.map(c => [c, dueIn(c, mk)]).filter(x => x[1]).sort((a, b) => a[1].localeCompare(b[1]) || a[0].name.localeCompare(b[0].name, 'ar'));
+  let body;
+  if (tab === 'later') {
+    const mk = st.m || months[0], rows = inMonth(mk), y = new Date().getFullYear();
+    body = `<div class="mscroll">${months.map(k => {
+        const d = parseD(k + '-01');
+        return `<button type="button" class="chip${k === mk ? ' on' : ''}" data-act="pickMonth" data-v="${k}">${MONTHS[d.getMonth()]}${d.getFullYear() !== y ? ' ' + d.getFullYear() : ''} (${inMonth(k).length})</button>`;
+      }).join('')}</div>
+      ${rows.length ? rows.map(([c, d]) => clientRowAt(c, d)).join('') : '<div class="empty">مفيش مواعيد في الشهر ده</div>'}`;
+  } else {
+    const list = tab === 'none' ? none : now;
+    body = list.length ? list.map(clientRow).join('') : `<div class="empty">${tab === 'none' ? 'كل العملاء ليهم مواعيد' : 'مفيش حد محتاج متابعة الشهر ده 👌'}</div>`;
+  }
   const fix = S.clients.filter(c => phoneProblem(c)).length;
   return `
     ${installCard('home')}
     ${fix ? `<div class="note amb row" data-act="fixPhones" style="cursor:pointer"><span style="flex:1">⚠️ ${fix} ${fix === 1 ? 'عميل رقمه' : 'عملاء أرقامهم'} ناقصة أو غلط</span><b>صلّحهم ‹</b></div>` : ''}
     <div class="summary">
-      <div class="card"><b>${lists.now.length}</b><span class="small muted">مطلوب في ${MONTHS[m]}</span></div>
+      <div class="card"><b>${now.length}</b><span class="small muted">مطلوب في ${MONTHS[m]}</span></div>
       <div class="card ${late ? 'red' : ''}"><b>${late}</b><span class="small muted">متأخرين</span></div>
     </div>
+    ${placeChips()}
     <div class="seg">
-      <button class="${tab === 'now' ? 'on' : ''}" data-act="tab" data-tab="now">${MONTHS[m]} <span class="n">(${lists.now.length})</span></button>
-      <button class="${tab === 'next' ? 'on' : ''}" data-act="tab" data-tab="next">${MONTHS[(m + 1) % 12]} <span class="n">(${lists.next.length})</span></button>
-      <button class="${tab === 'none' ? 'on' : ''}" data-act="tab" data-tab="none">بدون موعد <span class="n">(${lists.none.length})</span></button>
+      <button class="${tab === 'now' ? 'on' : ''}" data-act="tab" data-tab="now">${MONTHS[m]} <span class="n">(${now.length})</span></button>
+      <button class="${tab === 'later' ? 'on' : ''}" data-act="tab" data-tab="later">الشهور الجاية</button>
+      <button class="${tab === 'none' ? 'on' : ''}" data-act="tab" data-tab="none">بدون موعد <span class="n">(${none.length})</span></button>
     </div>
-    ${list.length ? list.map(clientRow).join('') : `<div class="empty">${empty}</div>`}`;
+    ${body}`;
 };
 
 /* ---------- Clients ---------- */
@@ -998,30 +1056,34 @@ VIEWS.clients = () => {
     .map(([k, l]) => `<button type="button" class="chip${(S.pf || '') === k ? ' on' : ''}" data-act="phoneFilter" data-v="${k}">${l}${k ? ` (${n(k)})` : ''}</button>`).join('');
   return `
     <div class="search">${ic('search')}<input type="search" id="q" placeholder="دوّر بالاسم أو الموبايل أو المنطقة" value="${esc(S.q)}" autocomplete="off"></div>
+    ${placeChips()}
     ${n('any') || S.pf ? `<div class="chips" style="margin:-2px 0 12px">${chips}</div>` : ''}
     <div id="clist"></div>
     <button class="fab" data-act="newClient">${ic('plus')} عميل جديد</button>`;
 };
 AFTER.clients = () => {
   const q = $('#q');
-  q.addEventListener('input', () => { S.q = q.value; drawClientList(); });
+  q.addEventListener('input', () => { S.q = q.value; S.limit = 100; drawClientList(); });
   drawClientList();
 };
 function drawClientList() {
   const q = norm(S.q), qd = numsOnly(S.q);
   let list = S.clients.filter(c => {
     if (S.pf && !phoneMatch(c, S.pf)) return false;
+    if (!placeOk(c)) return false;
     if (!q) return true;
     const ftxt = filtersOf(c.id).map(f => f.label + ' ' + f.filterType).join(' ');
-    if (smartMatch([c.name, c.area, c.address, c.notes, ftxt].join(' '), q)) return true;
+    if (smartMatch([c.name, c.governorate, c.city, c.area, c.address, c.notes, ftxt].join(' '), q)) return true;
     return qd.length >= 3 && (numsOnly(c.phone).includes(qd) || numsOnly(c.phone2).includes(qd));
   });
   list.sort((a, b) => (a.status === STOPPED) - (b.status === STOPPED) || a.name.localeCompare(b.name, 'ar'));
   const total = list.length;
-  list = list.slice(0, 150);
+  const lim = S.limit || 100;
+  list = list.slice(0, lim);
   $('#clist').innerHTML = !total
     ? `<div class="empty">${S.pf ? 'كل الأرقام سليمة 👌' : S.clients.length ? 'مفيش نتايج' : 'لسه مفيش عملاء. دوس "عميل جديد" تحت.'}</div>`
-    : `<div class="small muted" style="margin:0 6px 8px">${total} عميل${total > 150 ? ' · اكتب في البحث عشان تضيّق النتايج' : ''}</div>` + list.map(clientRow).join('');
+    : `<div class="small muted" style="margin:0 6px 8px">${total} عميل</div>` + list.map(clientRow).join('')
+      + (total > lim ? `<button class="btn block" data-act="more" style="margin-bottom:12px">اعرض ${Math.min(100, total - lim)} كمان (فاضل ${total - lim})</button>` : '');
 }
 
 /* ---------- Client page ---------- */
@@ -1037,7 +1099,7 @@ VIEWS.client = st => {
       <a class="icbtn wa" href="${esc(waLink(c, p))}" target="_blank" rel="noopener" aria-label="واتساب">${ic('chat')}</a>
     </div>`).join('');
   const kv = [
-    ['المنطقة', esc(c.area)], ['العنوان', esc(c.address)],
+    ['المكان', esc(placeFull(c))], ['الوصف', esc(c.address)],
     ['آخر زيارة', c.lastVisit && `${fmtDate(c.lastVisit)} <span class="small muted">(${ago(c.lastVisit)})</span>`],
     ['ملاحظات', esc(c.notes)]
   ].filter(r => r[1]).map(([k, v]) => `<div class="kv"><span class="k">${k}</span><span>${v}</span></div>`).join('');
@@ -1352,7 +1414,9 @@ VIEWS.clientForm = st => {
   const ex = st.id ? byId(st.id) : null;
   chrome(ex ? 'تعديل العميل' : 'عميل جديد', { back: true });
   const c = ex || {};
-  const areas = [...new Set(S.clients.map(x => x.area).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
+  const uniq = k => [...new Set(S.clients.map(x => x[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
+  const common = k => { const n = {}; S.clients.forEach(x => { if (x[k]) n[x[k]] = (n[x[k]] || 0) + 1; }); return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || ''; };
+  const areas = uniq('area');
   const f = (id, label, val, type = 'text', extra = '') =>
     `<label class="f"><span>${label}</span><input type="${type}" id="${id}" value="${esc(val || '')}" ${extra}></label>`;
   return `
@@ -1361,8 +1425,10 @@ VIEWS.clientForm = st => {
       <label class="f"><span>موبايل</span><input type="tel" id="c_phone" value="${esc(c.phone || '')}" inputmode="tel" dir="ltr" style="text-align:right">
         <span class="hint" id="c_phone_hint" style="color:var(--danger)"></span></label>
       ${f('c_phone2', 'موبايل تاني', c.phone2, 'tel', 'inputmode="tel" dir="ltr" style="text-align:right"')}
-      ${suggField('c_area', 'المنطقة', c.area, areas)}
-      ${f('c_address', 'العنوان بالتفصيل', c.address)}
+      ${suggField('c_gov', 'المحافظة', ex ? c.governorate : common('governorate'), uniq('governorate'), '', true)}
+      ${suggField('c_city', 'المدينة / المركز', ex ? c.city : common('city'), uniq('city'), '', true)}
+      ${suggField('c_area', 'المنطقة / القرية <span class="small muted" style="font-weight:500">(فاضية لو في المدينة نفسها)</span>', c.area, areas, '', true)}
+      ${f('c_address', 'الوصف (علامة مميزة، مثلاً: بجوار مسجد...)', c.address)}
       ${ex ? `<label class="f"><span>الموعد القادم (لو عايز تغيره بإيدك)</span>${dateField('id="c_next"', c.nextDue, { clear: true, ph: 'مفيش موعد' })}</label>` : ''}
       ${ex ? `<div class="f"><span class="flabel">الحالة</span>${segField('c_status', [[ACTIVE, 'نشط'], [STOPPED, 'متوقف']], c.status === STOPPED ? STOPPED : ACTIVE)}</div>` : ''}
       <label class="f" style="margin:0"><span>ملاحظات</span><textarea id="c_notes">${esc(c.notes || '')}</textarea></label>
@@ -1408,6 +1474,68 @@ VIEWS.filterForm = st => {
     <div class="savebar"><button class="btn pri block" data-act="saveFilter">${ex ? 'حفظ الفلتر' : 'إضافة الفلتر'}</button></div>`;
 };
 
+/* ---------- Money collected: by day, with the month around it ---------- */
+VIEWS.money = st => {
+  chrome('التحصيل', { tabs: 'money' });
+  const day = st.day || today();
+  return `
+    <div class="card" style="display:flex;align-items:center;gap:6px;padding:10px">
+      <button class="hbtn" data-act="moneyDay" data-d="-1" aria-label="اليوم اللي قبله">${ic('back')}</button>
+      <div style="flex:1;min-width:0">${dateField('id="m_day"', day)}</div>
+      <button class="hbtn flip" data-act="moneyDay" data-d="1" aria-label="اليوم اللي بعده">${ic('back')}</button>
+    </div>
+    <div id="mbox">${S.rep[day.slice(0, 7)] ? moneyHtml(day) : '<div class="spin"></div>'}</div>`;
+};
+AFTER.money = st => {
+  const day = st.day || today(), mk = day.slice(0, 7);
+  $('#m_day').addEventListener('change', e => go('money', { day: e.target.value || today() }, true));
+  api('report', { from: mk + '-01', to: mk + '-31' }).then(lines => {
+    S.rep[mk] = lines;
+    const d = S.cur.day || today();
+    if (S.cur.view === 'money' && d.slice(0, 7) === mk && $('#mbox')) $('#mbox').innerHTML = moneyHtml(d);
+  }).catch(e => {
+    if (S.cur.view !== 'money' || !$('#mbox')) return;
+    if (!S.rep[mk]) S.rep[mk] = []; // still show what was saved on the phone
+    $('#mbox').innerHTML = `<div class="note amb small">${esc(e.net ? 'مفيش نت: بيظهر بس اللي اتسجل على الموبايل ده' : errMsg(e))}</div>` + moneyHtml(S.cur.day || today());
+  });
+};
+/** The month's visit lines: from the server, plus visits saved on this phone and not sent yet. */
+function moneyLines(mk) {
+  const pend = S.outbox.filter(o => o.action === 'saveVisit' && String(o.args.date).startsWith(mk));
+  const skip = new Set(pend.map(o => o.args.visitId)
+    .concat(S.outbox.filter(o => o.action === 'deleteRecord' && o.args.kind === 'visits').map(o => o.args.id)));
+  const base = (S.rep[mk] || []).filter(l => !skip.has(l.visitId));
+  const local = [].concat(...pend.map(o => o.args.lines.map(l => ({ visitId: o.args.visitId, clientId: o.args.clientId,
+    clientName: (byId(o.args.clientId) || {}).name || '', date: o.args.date, cost: l.cost, by: S.user.displayName, pending: true }))));
+  return base.concat(local);
+}
+function moneyHtml(day) {
+  const mk = day.slice(0, 7), groups = new Map();
+  moneyLines(mk).forEach(l => {
+    if (!groups.has(l.visitId)) groups.set(l.visitId, Object.assign({}, l, { total: 0, n: 0 }));
+    const g = groups.get(l.visitId); g.total += num(l.cost); g.n++;
+  });
+  const visits = [...groups.values()], onDay = visits.filter(v => v.date === day);
+  const dayTotal = onDay.reduce((x, v) => x + v.total, 0), monthTotal = visits.reduce((x, v) => x + v.total, 0);
+  const byDay = new Map();
+  visits.forEach(v => byDay.set(v.date, (byDay.get(v.date) || 0) + v.total));
+  const d = parseD(day);
+  return `
+    <div class="card done" style="padding:18px">
+      <div class="muted">اتحصّل ${day === today() ? 'النهارده' : 'يوم ' + fmtDate(day)}</div>
+      <div class="big">${money(dayTotal)}</div>
+      <div class="small muted">${onDay.length} ${onDay.length === 1 ? 'زيارة' : 'زيارات'}</div>
+    </div>
+    ${onDay.map(v => `<div class="card row" data-act="open" data-id="${esc(v.clientId)}">
+      <div class="row-main"><div class="row-name">${esc(v.clientName)}</div>
+        <div class="row-sub">${v.n} ${v.n === 1 ? 'فلتر' : 'فلاتر'}${v.by ? ' · ' + esc(v.by) : ''}${v.pending ? ' · ⏳ مستنية النت' : ''}</div></div>
+      <b style="font-size:18px;white-space:nowrap">${money(v.total)}</b></div>`).join('')}
+    <h3><span>شهر ${MONTHS[d.getMonth()]} ${d.getFullYear()}</span><b style="color:var(--ink)">${money(monthTotal)}</b></h3>
+    ${byDay.size ? `<div class="card" style="padding:4px 14px">${[...byDay.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([dd, x]) =>
+      `<div class="kv" data-act="moneyPick" data-v="${dd}" style="cursor:pointer;justify-content:space-between${dd === day ? ';font-weight:700;color:var(--brand-ink)' : ''}"><span>${fmtDate(dd)}</span><span>${money(x)}</span></div>`).join('')}</div>`
+      : '<div class="empty">مفيش تحصيل في الشهر ده</div>'}`;
+}
+
 /* ---------- Login ---------- */
 VIEWS.login = () => {
   document.body.classList.add('no-header', 'no-tabs');
@@ -1427,6 +1555,7 @@ VIEWS.login = () => {
           <button type="button" class="pw-eye" data-act="eye" aria-label="إظهار الباسورد">${ic('eye')}</button></span></label>
         <label class="check"><input type="checkbox" id="l_remember" checked> افتكرني على الجهاز ده</label>
         <button class="btn pri block" type="submit" id="l_btn">دخول</button>
+        <div id="l_status" class="small muted" hidden style="text-align:center;margin-top:14px"><div class="spin" style="margin:0 auto 8px;width:26px;height:26px"></div><span id="l_msg"></span></div>
       </div>
       ${DEMO ? '<p class="sub small" style="margin-top:14px">وضع تجريبي: اكتب أي اسم وباسورد</p>' : ''}
     </form>`;
@@ -1434,19 +1563,24 @@ VIEWS.login = () => {
 AFTER.login = () => {
   $('#loginForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const username = $('#l_user').value.trim(), password = $('#l_pass').value, remember = $('#l_remember').checked;
+    const username = cleanUser($('#l_user').value), password = cleanPass($('#l_pass').value), remember = $('#l_remember').checked;
     if (!username || !password) return toast('اكتب اسم المستخدم والباسورد', true);
-    const btn = $('#l_btn');
+    const btn = $('#l_btn'), box = $('#l_status'), msg = $('#l_msg');
     btn.disabled = true; btn.textContent = 'جاري الدخول...';
+    box.hidden = false; msg.textContent = 'بنتأكد من بياناتك...';
+    const later = setTimeout(() => { msg.textContent = 'تمام، بنجهّز العملاء...'; }, 2000);
     try {
-      const r = await api('login', { username, password });
+      const r = await api('login', { username, password, withData: true }); // login and the data in one trip
       setToken(r.token, remember);
       if (remember) storeCredential(username, password, r.user.displayName);
       S.user = r.user;
-      await loadData();
+      if (r.data) applyBoot(r.data); else await loadData();
+      clearTimeout(later);
       go('due', {}, true);
+      flushOutbox();
     } catch (err) {
-      btn.disabled = false; btn.textContent = 'دخول';
+      clearTimeout(later);
+      box.hidden = true; btn.disabled = false; btn.textContent = 'دخول';
       toast(errMsg(err), true);
     }
   });
@@ -1538,7 +1672,7 @@ VIEWS.account = () => {
 AFTER.account = () => {
   $('#pForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const data = { displayName: $('#p_name').value.trim(), username: $('#p_user').value.trim().toLowerCase(), newPassword: $('#p_new').value, currentPassword: $('#p_cur').value };
+    const data = { displayName: $('#p_name').value.trim(), username: cleanUser($('#p_user').value), newPassword: cleanPass($('#p_new').value), currentPassword: cleanPass($('#p_cur').value) };
     const changingLogin = data.username !== S.user.username || data.newPassword;
     if (!/^[a-z0-9._-]{3,20}$/.test(data.username)) return toast('اسم الدخول إنجليزي: حروف وأرقام من 3 لـ 20', true);
     if (data.newPassword && data.newPassword.length < 6) return toast('الباسورد الجديد لازم 6 حروف أو أرقام على الأقل', true);
@@ -1593,7 +1727,7 @@ AFTER.userForm = st => {
   if (!f) return;
   f.addEventListener('submit', async e => {
     e.preventDefault();
-    const data = { username: $('#u_user').value.trim(), displayName: $('#u_name').value.trim(), password: $('#u_pass').value,
+    const data = { username: cleanUser($('#u_user').value), displayName: $('#u_name').value.trim(), password: cleanPass($('#u_pass').value),
       role: $('#u_role').value, active: $('#u_active') ? $('#u_active').value : 'نعم' };
     if (!data.username) return toast('اكتب اسم الدخول', true);
     if (!st.u && data.password.length < 6) return toast('الباسورد لازم 6 حروف أو أرقام على الأقل', true);
@@ -1635,7 +1769,7 @@ const ACTIONS = {
     box.querySelector('input').value = el.dataset.v;
     box.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
   },
-  sugg: el => { const i = document.getElementById(el.dataset.for); i.value = el.dataset.v; el.parentNode.hidden = true; },
+  sugg: el => { const i = document.getElementById(el.dataset.for), box = el.parentNode; i.value = el.dataset.v; if (box.dataset.keep) showSugg(i, true); else box.hidden = true; },
 
   flush: () => { if (!navigator.onLine) return toast('لسه مفيش نت', true); flushOutbox(); },
   eye: el => { const i = el.parentNode.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; },
@@ -1749,7 +1883,8 @@ const ACTIONS = {
   /* client + filter forms */
   saveClient: async el => {
     const id = S.cur.id || '';
-    const data = { id: id || genId('C'), name: val('c_name'), phone: val('c_phone'), phone2: val('c_phone2'), area: val('c_area'), address: val('c_address'), notes: val('c_notes') };
+    const data = { id: id || genId('C'), name: val('c_name'), phone: val('c_phone'), phone2: val('c_phone2'), governorate: val('c_gov'), city: val('c_city'), area: val('c_area'), address: val('c_address'), notes: val('c_notes') };
+    data.clientId = data.id;
     if (data.phone && !phoneProblem(data)) // number fixed: drop the import's warning from the notes
       data.notes = data.notes.split(' · ').filter(x => !x.startsWith('⚠️ رقم الموبايل')).join(' · ');
     if ($('#c_status')) data.status = val('c_status');
@@ -1760,13 +1895,27 @@ const ACTIONS = {
     if (dup && !confirm(`الرقم ده متسجل بالفعل للعميل "${dup.name}". تكمل؟`)) return;
     busy(el, true);
     try {
-      const r = await api('saveClient', data);
-      applyResult(r);
-      if (id) { toast('اتحفظت التعديلات ✓'); back(); }
-      else { toast('اتضاف العميل ✓ ضيف فلاتره'); go('filterForm', { clientId: r.client.id, first: 1 }, true); }
+      const { r, queued } = await mutate('saveClient', data);
+      const off = queued ? ' (على الموبايل لحد ما النت يرجع)' : '';
+      if (id) { toast('اتحفظت التعديلات ✓' + off); back(); }
+      else { toast('اتضاف العميل ✓ ضيف فلاتره' + off); go('filterForm', { clientId: r.client.id, first: 1 }, true); }
     } catch (e) { busy(el, false); toast(errMsg(e), true); }
   },
-  phoneFilter: el => { S.pf = el.dataset.v; render(S.cur); },
+  phoneFilter: el => { S.pf = el.dataset.v; S.limit = 100; render(S.cur); },
+  placeFilter: el => { S.place = el.dataset.v; S.limit = 100; render(S.cur); },
+  more: () => { S.limit = (S.limit || 100) + 100; drawClientList(); },
+  pickMonth: el => go('due', { tab: 'later', m: el.dataset.v }, true),
+  moneyDay: el => go('money', { day: addDays(S.cur.day || today(), Number(el.dataset.d)) }, true),
+  moneyPick: el => go('money', { day: el.dataset.v }, true),
+  showFailed: () => openSheet(`<div style="padding:4px 6px 0"><h2 style="margin:4px 0 6px;font-size:20px">عمليات السيرفر رفضها</h2>
+    ${S.failed.map((o, i) => `<div class="card" style="padding:12px;margin:10px 0">
+      <b>${ACT_NAMES[o.action] || o.action}</b> · ${esc((byId(o.args.clientId) || {}).name || o.args.name || '')}
+      <div class="small" style="color:var(--danger)">${esc(o.error)}</div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" data-act="failRetry" data-i="${i}">جرّب تاني</button>
+      <button class="btn sm danger" data-act="failDrop" data-i="${i}">امسحها</button></div></div>`).join('')}
+    <button class="btn block" data-act="closeSheet">قفل</button></div>`),
+  failRetry: el => { const [o] = S.failed.splice(Number(el.dataset.i), 1); delete o.error; S.outbox.push(o); saveFailed(); saveOutbox(); closeSheet(); flushOutbox(); },
+  failDrop: el => { if (!confirm('تمسح العملية دي نهائي؟')) return; S.failed.splice(Number(el.dataset.i), 1); saveFailed(); closeSheet(); },
   fixPhones: () => { S.pf = 'any'; S.q = ''; S.depth = 0; go('clients', {}, true); },
   pickStages: el => { $('#ff_stages').value = el.dataset.v; onlyThis(el); },
   pickLabel: el => {
@@ -1783,9 +1932,8 @@ const ACTIONS = {
     if ($('#ff_status')) data.status = val('ff_status');
     busy(el, true);
     try {
-      const r = await api('saveFilter', data);
-      applyResult(r);
-      toast(st.id ? 'اتحفظ الفلتر ✓' : 'اتضاف الفلتر ✓');
+      const { queued } = await mutate('saveFilter', data);
+      toast((st.id ? 'اتحفظ الفلتر ✓' : 'اتضاف الفلتر ✓') + (queued ? ' (على الموبايل لحد ما النت يرجع)' : ''));
       if (st.first) go('client', { id: st.clientId }, true); else back();
     } catch (e) { busy(el, false); toast(errMsg(e), true); }
   },
@@ -1814,15 +1962,18 @@ document.addEventListener('click', e => {
    ========================================================= */
 async function loadData() {
   const d = await api('bootstrap');
+  applyBoot(d);
+  return d;
+}
+function applyBoot(d) {
   Object.assign(S, { settings: d.settings, clients: d.clients, filters: d.filters || [], user: d.user, stamp: d.stamp });
   // re-apply what is still waiting in the outbox, so it shows until it is sent
   S.outbox.forEach(o => { try { applyResult(localEngine(o.args.clientId)[o.action](o.args)); } catch (_) {} });
   saveCache();
-  return d;
 }
 async function refresh() {
   toast('جاري التحديث...');
-  try { await flushOutbox(); S.hist = {}; await loadData(); toast('اتحدّثت البيانات ✓'); render(S.cur); }
+  try { await flushOutbox(); S.hist = {}; S.rep = {}; await loadData(); toast('اتحدّثت البيانات ✓'); render(S.cur); }
   catch (e) { toast(errMsg(e), true); }
 }
 
@@ -1831,8 +1982,10 @@ async function boot() {
   const tabs = $$('#tabs button');
   tabs[0].innerHTML = ic('cal') + '<span>المتابعات</span>';
   tabs[1].innerHTML = ic('users') + '<span>العملاء</span>';
-  tabs[2].innerHTML = ic('user') + '<span>الحساب</span>';
+  tabs[2].innerHTML = ic('cash') + '<span>التحصيل</span>';
+  tabs[3].innerHTML = ic('user') + '<span>حسابي</span>';
   loadOutbox();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // don't let the browser clear unsent work
   if (!getToken()) return go('login', {}, true);
 
   const want = new URLSearchParams(location.search).get('v');
@@ -1845,9 +1998,10 @@ async function boot() {
   let cached = null;
   try { cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch (_) {}
   if (cached && cached.user) {
-    Object.assign(S, { settings: cached.settings || {}, clients: cached.clients || [], filters: cached.filters || [], user: cached.user });
+    Object.assign(S, { settings: cached.settings || {}, clients: cached.clients || [], filters: cached.filters || [], user: cached.user, hist: cached.hist || {} });
     startView();
   }
+  if (!(cached && cached.user)) $('#app').innerHTML = '<div class="loader"><div class="spin"></div>بنحمّل بياناتك...</div>';
   try {
     await loadData();
     if (cached && cached.user) { if (['due', 'clients'].includes(S.cur.view)) render(S.cur); }
@@ -1874,10 +2028,10 @@ function makeMockServer() {
   const t = today(), stamp = '2026-01-01 10:00:00';
   const db = { clients: [], filters: [], visits: [], calls: [] };
   const names = ['محمد عبد الله', 'أحمد سمير', 'سارة حسن', 'الحاج سيد', 'منى إبراهيم', 'كريم عادل', 'هبة مصطفى', 'عم رجب', 'طارق نبيل', 'نادية فؤاد'];
-  const areas = ['المعادي', 'مدينة نصر', 'الهرم', 'فيصل', 'التجمع الخامس', 'شبرا'];
+  const areas = ['البتانون', 'البتانون', 'البتانون', 'كفر البتانون', ''];
   const types = [['RO تايواني', 7], ['RO أمريكي', 5], ['3 مراحل تحت الحوض', 3], ['RO 6 مراحل', 6]];
   names.forEach((name, i) => {
-    const c = { id: 'C' + i, name, phone: '010' + ri(10000000, 99999999), phone2: '', area: pick(areas), address: 'شارع ' + ri(1, 90), status: ACTIVE, notes: '', lastVisit: '', nextDue: '', createdAt: stamp };
+    const c = { id: 'C' + i, name, phone: '010' + ri(10000000, 99999999), phone2: '', governorate: 'المنوفية', city: 'شبين الكوم', area: pick(areas), address: 'شارع ' + ri(1, 90), status: ACTIVE, notes: '', lastVisit: '', nextDue: '', createdAt: stamp };
     db.clients.push(c);
     const n = i % 3 === 0 ? 2 : (i === 4 ? 3 : 1);
     const base = addDays(t, ri(-20, 55));
@@ -1913,6 +2067,7 @@ function makeMockServer() {
     history: a => eng.recompute(db.clients.find(c => c.id === a.clientId)).history,
     updateProfile: a => { Object.assign(users[0], { displayName: a.displayName || users[0].displayName, username: a.username || users[0].username }); return { token: 'demo.x', user: users[0] }; },
     listUsers: () => users,
+    report: a => db.visits.filter(v => v.date >= a.from && v.date <= a.to),
     saveUser: a => {
       const u = users.find(x => x.username === a.username);
       if (u) Object.assign(u, { displayName: a.displayName || u.displayName, role: a.role, active: a.active });
