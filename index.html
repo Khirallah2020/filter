@@ -80,6 +80,8 @@ body.no-header header { display: none; }
 .hbtn { width: 44px; height: 44px; border-radius: 14px; border: 0; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink); flex: none; }
 .hbtn:active { background: rgba(255,255,255,.6); }
 
+.hinstall { min-height: 36px; padding: 0 12px; margin-inline-end: 4px; }
+#hdrAct { display: flex; align-items: center; }
 #banner { max-width: 640px; margin: 10px auto 0; padding: 0 12px; }
 #banner:empty { display: none; }
 main { max-width: 640px; margin: 0 auto; padding: 12px; }
@@ -601,11 +603,11 @@ document.addEventListener('focusout', e => {
 document.addEventListener('mousedown', e => { if (e.target.closest('.sugg')) e.preventDefault(); }); // keep the field focused
 
 /* =========================================================
-   Backend: Apps Script JSON API. Opened as a local file or with
-   ?demo, the app runs on an in-memory demo server instead.
+   Backend: Apps Script JSON API. Opened as a local file, the app
+   runs on an in-memory demo server instead.
    ========================================================= */
 const API_URL = 'https://script.google.com/macros/s/AKfycbzXaSpue-NgL-LyerH9i_qN0N4EWb1qx-xPLGDShgEVasIHpk6wMlm5REmrp1QsM7rE/exec';
-const DEMO = location.protocol === 'file:' || /[?&]demo\b/.test(location.search);
+const DEMO = location.protocol === 'file:'; // demo data only when the file is opened from disk, never on the live site
 const TOKEN_KEY = 'fc_token', CACHE_KEY = 'fc_cache2', OUTBOX_KEY = 'fc_outbox';
 let MOCK = null;
 
@@ -852,7 +854,7 @@ function chrome(title, { back: showBack = false, tabs = null, action = '', total
   document.body.classList.toggle('has-total', total);
   $('#title').textContent = title;
   $('#backBtn').hidden = !showBack;
-  $('#hdrAct').innerHTML = action;
+  $('#hdrAct').innerHTML = (tabs && !standalone() ? `<button class="btn sm pri hinstall" data-act="install">${ic('download')} تثبيت</button>` : '') + action;
   $('#tabs').hidden = !tabs;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === tabs));
   requestAnimationFrame(placeLens);
@@ -1399,15 +1401,43 @@ window.addEventListener('beforeinstallprompt', e => {
 window.addEventListener('appinstalled', () => { installEvt = null; toast('اتثبت التطبيق ✓'); });
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const UA = navigator.userAgent;
+const isAndroid = /android/i.test(UA);
+const inAppBrowser = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)/i.test(UA);
 function installCard(where) {
   if (standalone()) return '';
-  if (where === 'home' && (localStorage.getItem('fc_noinstall') || !installEvt)) return '';
-  const text = installEvt ? 'ثبّت التطبيق على الموبايل عشان يفتح زي أي تطبيق'
-    : isIOS ? 'عشان تثبته على الآيفون: من Safari دوس زرار المشاركة ⬆️ وبعدين "إضافة إلى الشاشة الرئيسية"'
-    : 'عشان تثبته: من قائمة المتصفح ⋮ اختار "تثبيت التطبيق" أو "إضافة للشاشة الرئيسية"';
-  return `<div class="note info"><span>${text}</span>
-    ${installEvt ? `<button class="btn sm" data-act="install">${ic('download')} ثبّت</button>` : ''}
+  if (where === 'home' && localStorage.getItem('fc_noinstall')) return '';
+  return `<div class="note info"><span>ثبّت التطبيق على ${isAndroid || isIOS ? 'الموبايل' : 'الكمبيوتر'} عشان يفتح بأيقونة زي أي تطبيق، من غير المتصفح</span>
+    <button class="btn sm pri" data-act="install">${ic('download')} ثبّت</button>
     ${where === 'home' ? '<button class="hbtn" data-act="noInstall" aria-label="إخفاء">✕</button>' : ''}</div>`;
+}
+function installSteps() {
+  const step = (n, t) => `<div style="display:flex;gap:10px;align-items:flex-start;margin:10px 0"><span class="badge brand" style="flex:none">${n}</span><span>${t}</span></div>`;
+  let title, body;
+  if (inAppBrowser) {
+    title = 'افتح الرابط في المتصفح الأول';
+    body = step(1, 'الصفحة مفتوحة جوه واتساب أو فيسبوك، ومن هناك مينفعش التثبيت.')
+      + step(2, `دوس ⋮ فوق واختار <b>"فتح في Chrome"</b>${isIOS ? ' أو <b>"فتح في Safari"</b>' : ''}، وبعدين دوس زرار التثبيت تاني.`);
+  } else if (isIOS) {
+    title = 'التثبيت على الآيفون';
+    body = (/CriOS|FxiOS|EdgiOS/.test(UA) ? step(0, 'افتح الرابط في <b>Safari</b> الأول.') : '')
+      + step(1, 'دوس زرار المشاركة <b>⬆️</b> تحت.') + step(2, 'انزل واختار <b>"إضافة إلى الشاشة الرئيسية"</b>.') + step(3, 'دوس <b>"إضافة"</b>.');
+  } else if (isAndroid) {
+    title = 'التثبيت على الموبايل';
+    body = /SamsungBrowser/.test(UA)
+      ? step(1, 'دوس <b>☰</b> تحت.') + step(2, 'اختار <b>"إضافة الصفحة إلى"</b> وبعدين <b>"الشاشة الرئيسية"</b>.')
+      : step(1, 'دوس <b>⋮</b> فوق في Chrome.') + step(2, 'اختار <b>"تثبيت التطبيق"</b> أو <b>"إضافة إلى الشاشة الرئيسية"</b>.') + step(3, 'دوس <b>"تثبيت"</b>.');
+  } else if (/Firefox/.test(UA)) {
+    title = 'التثبيت على الكمبيوتر';
+    body = step(1, 'Firefox مش بيثبّت التطبيقات. افتح الرابط في <b>Chrome</b> أو <b>Edge</b> ودوس زرار التثبيت تاني.');
+  } else {
+    title = 'التثبيت على الكمبيوتر';
+    body = /Edg\//.test(UA)
+      ? step(1, 'دوس <b>…</b> فوق.') + step(2, 'اختار <b>"التطبيقات"</b> وبعدين <b>"تثبيت هذا الموقع كتطبيق"</b>.')
+      : step(1, 'دوس أيقونة التثبيت في آخر شريط العنوان، أو <b>⋮</b> وبعدين <b>"تثبيت متابعة عملاء الفلاتر"</b>.') + step(2, 'دوس <b>"تثبيت"</b>.');
+  }
+  openSheet(`<div style="padding:4px 6px 0"><h2 style="margin:4px 0 6px;font-size:20px">${title}</h2>${body}
+    <button class="btn block" data-act="closeSheet" style="margin-top:14px">تمام</button></div>`);
 }
 
 /* ---------- Account ---------- */
@@ -1544,7 +1574,14 @@ const ACTIONS = {
   flush: () => { if (!navigator.onLine) return toast('لسه مفيش نت', true); flushOutbox(); },
   eye: el => { const i = el.parentNode.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; },
   logout: () => { if (confirm('تسجيل الخروج من الجهاز ده؟')) logout(); },
-  install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; render(S.cur); },
+  install: async () => {
+    if (!installEvt) return installSteps(); // the browser gave no prompt: show the steps for this device
+    installEvt.prompt();
+    const { outcome } = await installEvt.userChoice;
+    installEvt = null;
+    if (outcome === 'accepted') toast('جاري التثبيت ✓');
+    render(S.cur);
+  },
   noInstall: () => { localStorage.setItem('fc_noinstall', '1'); render(S.cur); },
   nav: el => { S.depth = 0; go(el.dataset.v, {}, true); },
   tab: el => go('due', { tab: el.dataset.tab }, true),
@@ -1743,7 +1780,7 @@ async function boot() {
 if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* =========================================================
-   Demo server: used only with ?demo or when the file is opened
+   Demo server: used only when the file is opened
    from disk, so the app can be tried without the real sheet.
    ========================================================= */
 function makeMockServer() {
